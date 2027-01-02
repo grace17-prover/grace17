@@ -1,0 +1,429 @@
+-- The theta kernels of the GRH port read on ℤ (task l2u): the families
+-- evenKernelTerms, cosKernelTerms, oddKernelTerms, sinKernelTerms at a
+-- point, a summable odd real family over ℤ sums to 0, a complex family
+-- sums to (A, B) when its real and imaginary parts sum to A and B, and the
+-- odd halves e^(−πn²x) sin(2πna) and n e^(−πn²x) cos(2πna) of the twisted
+-- Gaussian sums sum to 0 over ℤ. Helpers for MellinTheta.lean,
+-- poisson_summation_gaussianMonomial (Mathlib's hasSum_int_cosKernel and
+-- hasSum_int_sinKernel read through their real and imaginary parts).
+-- Part of the GRH blueprint (layer 4, Lib/Analytic).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Analytic.TkL2uKernels
+import GRH.Analytic.TkL2nPoissonSums
+
+section TkL2uKernels
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Odd families over ℤ
+-- z ↦ −z on ℤ, a bijection.
+defgraph tkL2uIntNeg (z ∈ ℤ) : ℤ := integerNegValue(z)
+proof
+  typecheck
+
+theorem tkL2uIntNeg.bijective
+  shows BijectiveBetween(tkL2uIntNeg, ℤ, ℤ)
+proof
+  have function := tkL2uIntNeg.function
+  have injective : InjectiveBetween(tkL2uIntNeg, ℤ, ℤ)
+    refine ⟨function, ?_⟩
+    intros x hx y hy z hz rx ry
+    have vx := FunctionBetween.apply_value with function, hx, rx
+    have vy := FunctionBetween.apply_value with function, hy, ry
+    rw (tkL2uIntNeg.value with hx) at vx
+    rw (tkL2uIntNeg.value with hy) at vy
+    rw ← vy at vx
+    have xx := integerNegValue.involutive at x
+    have yy := integerNegValue.involutive at y
+    rw vx at xx
+    rw ← xx
+    exact yy
+  have surjective : SurjectiveBetween(tkL2uIntNeg, ℤ, ℤ)
+    refine ⟨function, ?_⟩
+    intros z hz
+    have nIn : integerNegValue(z) ∈ ℤ by typecheck
+    refine ⟨integerNegValue(z), nIn, ?_⟩
+    have r := FunctionBetween.relates_apply with function, nIn
+    rw (tkL2uIntNeg.value with nIn) at r
+    rw (integerNegValue.involutive at z) at r
+    exact r
+  exact ⟨injective, surjective⟩
+
+-- i ↦ f(−i) on ℤ.
+defgraph tkL2uReflect (f : Set) (i ∈ ℤ) : ℝ := f(integerNegValue(i))
+requires values : ∀ i ∈ ℤ, f(i) ∈ ℝ
+proof
+  have nIn : integerNegValue(i) ∈ ℤ by typecheck
+  exact values with integerNegValue(i), nIn
+
+-- A summable real family over ℤ with f(−i) = −f(i) sums to 0.
+theorem tkL2u.realHasSum.odd_zero (f : Set)
+  requires values : ∀ i ∈ ℤ, f(i) ∈ ℝ
+  requires odd : ∀ i ∈ ℤ, f(integerNegValue(i)) = R[-f(i)]
+  requires summable : RealSummable(f, ℤ)
+  shows RealHasSum(f, ℤ, realZero)
+proof
+  have top := realAdditiveGroup.topological
+  have abelian := realAdditiveGroup.abelian
+  have hausdorff := GRH.Topology.Sums.realLine.hausdorff
+  have carrier := realAdditiveGroup.carrier
+  have invEq : Group.inv(realAdditiveGroup) = realNeg
+    unfold realAdditiveGroup
+    group_projections
+  have sum := tsum.hasSum with top, abelian, hausdorff, summable
+  have valuesG : ∀ i ∈ ℤ, f(i) ∈ Group.carrier(realAdditiveGroup)
+    intros i hi
+    rw carrier
+    exact values with i, hi
+  have negation : ∀ i ∈ ℤ, tkL2uReflect(f)(i) = Group.inv(realAdditiveGroup)(f(i))
+    intros i hi
+    rw [(tkL2uReflect.value with values, hi), (odd with i, hi), invEq]
+  have negSum := HasSum.neg with top, abelian, valuesG, negation, sum
+  have composite : ∀ i ∈ ℤ, tkL2uReflect(f)(i) = f(tkL2uIntNeg(i))
+    intros i hi
+    rw [(tkL2uReflect.value with values, hi), (tkL2uIntNeg.value with hi)]
+  have bij := tkL2uIntNeg.bijective
+  have moved := (HasSum.reindex at _, _, _, _, _, _, _,
+    Group.inv(realAdditiveGroup)(tsum(realAdditiveGroup, realLine, f, ℤ)) with
+    top, abelian, bij, composite).forward with negSum
+  have same := HasSum.unique with top, abelian, hausdorff, sum, moved
+  rw invEq at same
+  have tEq : realTsum(f, ℤ) = tsum(realAdditiveGroup, realLine, f, ℤ)
+    unfold realTsum
+    rfl
+  rw ← tEq at same
+  rw ← tEq at sum
+  have sumR : RealHasSum(f, ℤ, realTsum(f, ℤ)) by exact sum
+  have tIn := RealHasSum.real with sumR
+  have tReal : Real(realTsum(f, ℤ)) by exact tIn
+  have zero : realTsum(f, ℤ) = realZero by linarith
+  rw zero at sum
+  exact sum
+
+-- Section: Complex sums from their parts
+defgraph tkL2uReFamily (u I : Set) (i ∈ I) : complexCarrier :=
+    complexOfReal(u(i))
+requires values : ∀ i ∈ I, u(i) ∈ ℝ
+proof
+  have v := values with i, member
+  have r : Real(u(i)) by exact v
+  typecheck
+
+defgraph tkL2uImFamily (v I : Set) (i ∈ I) : complexCarrier :=
+    complexImagEmbed(v(i))
+requires values : ∀ i ∈ I, v(i) ∈ ℝ
+proof
+  have w := values with i, member
+  exact FunctionBetween.apply_closed with complexImagEmbed.function, w
+
+-- If the real parts of w sum to A and the imaginary parts to B, then w
+-- sums to (A, B).
+theorem tkL2u.complexHasSum.of_parts (u v w I : Set, A B : Real)
+  requires uValues : ∀ i ∈ I, u(i) ∈ ℝ
+  requires vValues : ∀ i ∈ I, v(i) ∈ ℝ
+  requires parts : ∀ i ∈ I, w(i) = (u(i), v(i))
+  requires first : RealHasSum(u, I, A)
+  requires second : RealHasSum(v, I, B)
+  shows ComplexHasSum(w, I, (A, B))
+proof
+  obtain ⟨top, abelian, hausdorff, carrier, mul, one⟩ := tkL2nComplexGroup.facts
+  have embedRe : ∀ i ∈ I, tkL2uReFamily(u, I)(i) = complexOfReal(u(i))
+    intros i hi
+    exact tkL2uReFamily.value with uValues, hi
+  have embedIm : ∀ i ∈ I, tkL2uImFamily(v, I)(i) = complexImagEmbed(v(i))
+    intros i hi
+    exact tkL2uImFamily.value with vValues, hi
+  have reSum := (ComplexHasSum.of_real at u, tkL2uReFamily(u, I), I, A with
+    uValues, embedRe).backward with first
+  have imSum := ComplexHasSum.of_imag at v, tkL2uImFamily(v, I), I, B with
+    vValues, embedIm, second
+  have reValues : ∀ i ∈ I, tkL2uReFamily(u, I)(i) ∈ Group.carrier(complexAdditiveGroup)
+    intros i hi
+    rw carrier
+    have f := tkL2uReFamily.function with uValues
+    exact FunctionBetween.apply_closed with f, hi
+  have imValues : ∀ i ∈ I, tkL2uImFamily(v, I)(i) ∈ Group.carrier(complexAdditiveGroup)
+    intros i hi
+    rw carrier
+    have f := tkL2uImFamily.function with vValues
+    exact FunctionBetween.apply_closed with f, hi
+  have added : ∀ i ∈ I, w(i) = Group.mul(complexAdditiveGroup)(
+      tkL2uReFamily(u, I)(i), tkL2uImFamily(v, I)(i))
+    intros i hi
+    have ui := uValues with i, hi
+    have vi := vValues with i, hi
+    have ur : Real(u(i)) by exact ui
+    have vr : Real(v(i)) by exact vi
+    rw [mul, (embedRe with i, hi), (embedIm with i, hi),
+      (complexImagEmbed.value with vi), (complexOfReal.value at u(i) with ui),
+      complexAdd.pair, (parts with i, hi)]
+    have a : R[u(i) + 0] = u(i) by ring
+    have b : R[0 + v(i)] = v(i) by ring
+    rw [a, b]
+  have reG : HasSum(complexAdditiveGroup, complexSpace, tkL2uReFamily(u, I), I,
+      complexOfReal(A))
+    exact reSum
+  have imG : HasSum(complexAdditiveGroup, complexSpace, tkL2uImFamily(v, I), I,
+      complexImagEmbed(B))
+    exact imSum
+  have total := HasSum.add with top, abelian, reValues, imValues, added, reG, imG
+  have aIn : A ∈ ℝ by typecheck
+  have bIn : B ∈ ℝ by typecheck
+  rw [mul, (complexImagEmbed.value with bIn), (complexOfReal.value at A with aIn),
+    complexAdd.pair] at total
+  have a : R[A + 0] = A by ring
+  have b : R[0 + B] = B by ring
+  rw [a, b] at total
+  exact total
+
+-- Section: The odd halves of the twisted Gaussian sums
+-- e^(−πn²x) sin(2πna) and n e^(−πn²x) cos(2πna) over n ∈ ℤ.
+defgraph tkL2uSinTerms (A X : Real) (n ∈ ℤ) : ℝ :=
+  R[realExp(-(realPi * realInt(n) * realInt(n) * X)) *
+    realSin(2 * realPi * realInt(n) * A)]
+proof
+  have nI : Integer(n) by exact member
+  typecheck
+
+defgraph tkL2uNCosTerms (A X : Real) (n ∈ ℤ) : ℝ :=
+  R[realInt(n) * realExp(-(realPi * realInt(n) * realInt(n) * X)) *
+    realCos(2 * realPi * realInt(n) * A)]
+proof
+  have nI : Integer(n) by exact member
+  typecheck
+
+theorem tkL2uSinTerms.sum_zero (A X : Real)
+  requires positive : R[0] < X
+  shows RealHasSum(tkL2uSinTerms(A, X), ℤ, realZero)
+proof
+  have values : ∀ i ∈ ℤ, tkL2uSinTerms(A, X)(i) ∈ ℝ
+    intros i hi
+    have f := tkL2uSinTerms.function at A, X
+    exact FunctionBetween.apply_closed with f, hi
+  have odd : ∀ i ∈ ℤ, tkL2uSinTerms(A, X)(integerNegValue(i)) =
+      R[-tkL2uSinTerms(A, X)(i)]
+    intros i hi
+    have iI : Integer(i) by exact hi
+    have nIn : integerNegValue(i) ∈ ℤ by typecheck
+    rw [(tkL2uSinTerms.value with nIn), (tkL2uSinTerms.value with hi),
+      (realInt.neg at i)]
+    have e : R[-(realPi * -realInt(i) * -realInt(i) * X)] =
+        R[-(realPi * realInt(i) * realInt(i) * X)] by ring
+    have s : R[2 * realPi * -realInt(i) * A] =
+        R[-(2 * realPi * realInt(i) * A)] by ring
+    rw [e, s, realSin.neg]
+    ring
+  have bound : ∀ i ∈ ℤ, abs(tkL2uSinTerms(A, X)(i)) ≤ evenKernelTerms(R[0], X)(i)
+    intros i hi
+    have iI : Integer(i) by exact hi
+    rw [(tkL2uSinTerms.value with hi), (tkL2uEvenKernelTerms.apply with hi)]
+    have e : R[-(realPi * (realInt(i) + 0) * (realInt(i) + 0) * X)] =
+        R[-(realPi * realInt(i) * realInt(i) * X)] by ring
+    rw [e, abs.mul]
+    have ep := realExp.positive at R[-(realPi * realInt(i) * realInt(i) * X)]
+    have en := realLess.implies_le with ep
+    have ea := abs.of_nonnegative at realExp(R[-(realPi * realInt(i) *
+      realInt(i) * X)]) with en
+    rw ea
+    have sb := realSin.abs_le_one at R[2 * realPi * realInt(i) * A]
+    have m := realLe.mul_left_of_nonnegative at
+      abs(realSin(R[2 * realPi * realInt(i) * A])), R[1],
+      realExp(R[-(realPi * realInt(i) * realInt(i) * X)]) with sb, en
+    have one : R[realExp(R[-(realPi * realInt(i) * realInt(i) * X)]) * R[1]] =
+        realExp(R[-(realPi * realInt(i) * realInt(i) * X)]) by ring
+    rw one at m
+    exact m
+  have even := evenKernel.hasSum at R[0], X with positive
+  have eIn := RealHasSum.real with even
+  have evenS : RealSummable(evenKernelTerms(R[0], X), ℤ)
+    unfold RealSummable
+    unfold SummableFamily
+    rw realAdditiveGroup.carrier
+    exact ⟨evenKernel(R[0], X), eIn, even⟩
+  obtain ⟨summable, _⟩ := RealSummable.of_abs_le with values, bound, evenS
+  exact tkL2u.realHasSum.odd_zero with values, odd, summable
+
+theorem tkL2uNCosTerms.sum_zero (A X : Real)
+  requires positive : R[0] < X
+  shows RealHasSum(tkL2uNCosTerms(A, X), ℤ, realZero)
+proof
+  have values : ∀ i ∈ ℤ, tkL2uNCosTerms(A, X)(i) ∈ ℝ
+    intros i hi
+    have f := tkL2uNCosTerms.function at A, X
+    exact FunctionBetween.apply_closed with f, hi
+  have odd : ∀ i ∈ ℤ, tkL2uNCosTerms(A, X)(integerNegValue(i)) =
+      R[-tkL2uNCosTerms(A, X)(i)]
+    intros i hi
+    have iI : Integer(i) by exact hi
+    have nIn : integerNegValue(i) ∈ ℤ by typecheck
+    rw [(tkL2uNCosTerms.value with nIn), (tkL2uNCosTerms.value with hi),
+      (realInt.neg at i)]
+    have e : R[-(realPi * -realInt(i) * -realInt(i) * X)] =
+        R[-(realPi * realInt(i) * realInt(i) * X)] by ring
+    have s : R[2 * realPi * -realInt(i) * A] =
+        R[-(2 * realPi * realInt(i) * A)] by ring
+    rw [e, s, realCos.neg]
+    ring
+  have oddK := oddKernel.hasSum at R[0], X with positive
+  have oIn := RealHasSum.real with oddK
+  have oddValues : ∀ i ∈ ℤ, oddKernelTerms(R[0], X)(i) ∈ ℝ
+    intros i hi
+    have iI : Integer(i) by exact hi
+    rw (tkL2uOddKernelTerms.apply with hi)
+    typecheck
+  have oddS : RealSummable(oddKernelTerms(R[0], X), ℤ)
+    unfold RealSummable
+    unfold SummableFamily
+    rw realAdditiveGroup.carrier
+    exact ⟨oddKernel(R[0], X), oIn, oddK⟩
+  have absS := (RealSummable.iff_abs at oddKernelTerms(R[0], X),
+    tkL2uAbsFamily(oddKernelTerms(R[0], X)), ℤ with oddValues,
+    (tkL2uAbsFamily.apply_all at oddKernelTerms(R[0], X) with oddValues)).forward
+    with oddS
+  have bound : ∀ i ∈ ℤ, abs(tkL2uNCosTerms(A, X)(i)) ≤
+      tkL2uAbsFamily(oddKernelTerms(R[0], X))(i)
+    intros i hi
+    have iI : Integer(i) by exact hi
+    rw [(tkL2uAbsFamily.apply_all at oddKernelTerms(R[0], X) with oddValues, i,
+      hi), (tkL2uNCosTerms.value with hi), (tkL2uOddKernelTerms.apply with hi)]
+    have e : R[-(realPi * (realInt(i) + 0) * (realInt(i) + 0) * X)] =
+        R[-(realPi * realInt(i) * realInt(i) * X)] by ring
+    have z : R[realInt(i) + 0] = realInt(i) by ring
+    rw [e, z, abs.mul, abs.mul]
+    have cb := realCos.abs_le_one at R[2 * realPi * realInt(i) * A]
+    have pn := abs.nonnegative at realInt(i)
+    have qn := abs.nonnegative at realExp(R[-(realPi * realInt(i) *
+      realInt(i) * X)])
+    have pq := realLe.mul_left_of_nonnegative at R[0],
+      abs(realExp(R[-(realPi * realInt(i) * realInt(i) * X)])), abs(realInt(i))
+      with qn, pn
+    have zr : R[abs(realInt(i)) * R[0]] = R[0] by ring
+    rw zr at pq
+    have pqn : R[0] ≤ R[abs(realInt(i)) *
+        abs(realExp(-(realPi * realInt(i) * realInt(i) * X)))] by exact pq
+    have m := realLe.mul_left_of_nonnegative at
+      abs(realCos(R[2 * realPi * realInt(i) * A])), R[1],
+      R[abs(realInt(i)) * abs(realExp(-(realPi * realInt(i) * realInt(i) * X)))]
+      with cb, pqn
+    have one : R[R[abs(realInt(i)) * abs(realExp(-(realPi * realInt(i) *
+        realInt(i) * X)))] * R[1]] = R[abs(realInt(i)) *
+        abs(realExp(-(realPi * realInt(i) * realInt(i) * X)))] by ring
+    rw one at m
+    exact m
+  obtain ⟨summable, _⟩ := RealSummable.of_abs_le with values, bound, absS
+  exact tkL2u.realHasSum.odd_zero with values, odd, summable
+
+-- Every real sum is a real number (0 when the family is not summable).
+theorem tkL2u.realTsum.real (f I : Set)
+  shows realTsum(f, I) ∈ ℝ
+proof
+  have top := realAdditiveGroup.topological
+  have abelian := realAdditiveGroup.abelian
+  have hausdorff := GRH.Topology.Sums.realLine.hausdorff
+  have group := AbelianGroup.to_group with abelian
+  have tEq : realTsum(f, I) = tsum(realAdditiveGroup, realLine, f, I)
+    unfold realTsum
+    rfl
+  by_cases summable : SummableFamily(realAdditiveGroup, realLine, f, I)
+  . have sum := tsum.hasSum with top, abelian, hausdorff, summable
+    rw ← tEq at sum
+    have sumR : RealHasSum(f, I, realTsum(f, I)) by exact sum
+    exact RealHasSum.real with sumR
+  . have zero := tsum.of_not_summable with group, summable
+    have oneEq : Group.one(realAdditiveGroup) = realZero
+      unfold realAdditiveGroup
+      group_projections
+    rw [tEq, zero, oneEq]
+    typecheck
+
+-- Section: The functional equations at x = t²
+-- (t²)^(−1/2) = 1/t and (t²)^(−3/2) = 1/t³ for t > 0.
+theorem tkL2u.rpow_square_neg_half (T : Real)
+  requires positive : R[0] < T
+  shows realRpow(R[T * T], R[-(1 / 2)]) = R[1 / T]
+proof
+  rw (realRpow.mul_base at T, T, R[-(1 / 2)] with positive, positive)
+  rw ← (realRpow.add at T, R[-(1 / 2)], R[-(1 / 2)] with positive)
+  have twoNonzero : R[2] ≠ R[0] by linarith
+  have two := realDiv.mul_left at R[1], R[2] with twoNonzero
+  have e : R[-(1 / 2) + -(1 / 2)] = R[-1] by linarith
+  rw [e, (realRpow.neg at T, R[1] with positive),
+    (realRpow.one at T with positive)]
+
+theorem tkL2u.rpow_square_neg_three_halves (T : Real)
+  requires positive : R[0] < T
+  shows realRpow(R[T * T], R[-(3 / 2)]) = R[1 / (T * T * T)]
+proof
+  rw (realRpow.mul_base at T, T, R[-(3 / 2)] with positive, positive)
+  rw ← (realRpow.add at T, R[-(3 / 2)], R[-(3 / 2)] with positive)
+  have twoNonzero : R[2] ≠ R[0] by linarith
+  have two := realDiv.mul_left at R[3], R[2] with twoNonzero
+  have e : R[-(3 / 2) + -(3 / 2)] = R[-3] by linarith
+  rw [e, (realRpow.neg at T, R[3] with positive)]
+  have three : R[3] = R[1 + 1 + 1] by ring
+  rw [three, (realRpow.add at T, R[1 + 1], R[1] with positive),
+    (realRpow.add at T, R[1], R[1] with positive),
+    (realRpow.one at T with positive)]
+
+-- cosKernel(a, 1/t²) = t evenKernel(a, t²) and
+-- sinKernel(a, 1/t²) = t³ oddKernel(a, t²) for t > 0.
+theorem tkL2u.cosKernel.eq_mul_evenKernel (A T : Real)
+  requires positive : R[0] < T
+  shows cosKernel(A, realInvValue(R[T * T])) = R[T * evenKernel(A, R[T * T])]
+proof
+  have zero : R[T * 0] = R[0] by ring
+  have m := realLess.mul_left_of_positive at R[0], T, T with positive, positive
+  rw zero at m
+  have fe := evenKernel.functional_equation at A, R[T * T] with m
+  have cIn := tkL2u.realTsum.real at cosKernelTerms(A, realInvValue(R[T * T])), ℤ
+  have cR : Real(cosKernel(A, realInvValue(R[T * T])))
+    unfold cosKernel
+    exact cIn
+  have eIn := tkL2u.realTsum.real at evenKernelTerms(A, R[T * T]), ℤ
+  have eR : Real(evenKernel(A, R[T * T]))
+    unfold evenKernel
+    exact eIn
+  rw (tkL2u.rpow_square_neg_half at T with positive) at fe
+  have tNonzero : T ≠ R[0] by linarith
+  have k := realDiv.mul_left at R[1], T with tNonzero
+  rw fe
+  have r : R[T * (1 / T * cosKernel(A, realInvValue(R[T * T])))] =
+      R[(T * (1 / T)) * cosKernel(A, realInvValue(R[T * T]))] by ring
+  rw [r, k]
+  ring
+
+theorem tkL2u.sinKernel.eq_mul_oddKernel (A T : Real)
+  requires positive : R[0] < T
+  shows sinKernel(A, realInvValue(R[T * T])) =
+    R[T * T * T * oddKernel(A, R[T * T])]
+proof
+  have zero : R[T * 0] = R[0] by ring
+  have m := realLess.mul_left_of_positive at R[0], T, T with positive, positive
+  rw zero at m
+  have fe := oddKernel.functional_equation at A, R[T * T] with m
+  have cIn := tkL2u.realTsum.real at sinKernelTerms(A, realInvValue(R[T * T])), ℤ
+  have cR : Real(sinKernel(A, realInvValue(R[T * T])))
+    unfold sinKernel
+    exact cIn
+  have eIn := tkL2u.realTsum.real at oddKernelTerms(A, R[T * T]), ℤ
+  have eR : Real(oddKernel(A, R[T * T]))
+    unfold oddKernel
+    exact eIn
+  rw (tkL2u.rpow_square_neg_three_halves at T with positive) at fe
+  have p2 := realLess.mul_left_of_positive at R[0], T, R[T * T] with positive, m
+  have z2 : R[R[T * T] * 0] = R[0] by ring
+  rw z2 at p2
+  have tNonzero : R[T * T * T] ≠ R[0] by linarith
+  have k := realDiv.mul_left at R[1], R[T * T * T] with tNonzero
+  rw fe
+  have r : R[T * T * T * (1 / (T * T * T) * sinKernel(A, realInvValue(R[T * T])))] =
+      R[(T * T * T * (1 / (T * T * T))) * sinKernel(A, realInvValue(R[T * T]))]
+    by ring
+  rw [r, k]
+  ring
+
+end TkL2uKernels

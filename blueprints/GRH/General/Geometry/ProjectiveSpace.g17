@@ -1,0 +1,642 @@
+-- The Picard group of a scheme from line bundles given by cocycles, with
+-- pull-back and fpqc descent of sections and frames; projective space over
+-- ℤ with O(1), homogeneous coordinates of points, linear systems, maps to
+-- projective space and projective embeddings.
+-- Source: grh-compact/src/Lib/General/Geometry/ProjectiveSpace.lean
+-- (LineBundle.isUnit_transition, LineBundle.pull_comp, LineBundle.pull_id,
+-- LineBundle.exists_section_mul, LineBundle.exists_isFrame_of_fpqc,
+-- LineBundle.IsIsomorphic.refl, IsIsomorphic.exists_isFrame,
+-- IsIsomorphic.mul, LineBundle.IsSection.pull, LineBundle.IsFrame.pull,
+-- IsFrame.inv, IsFrame.mul, IsFrame.exists_eq_mul, Pic,
+-- LineBundle.picClass, picClass_eq_of_le, the instance AddCommGroup (Pic
+-- X), picClass_eq_iff, picClass_mul, exists_isFrame_of_picClass_eq_zero,
+-- Pic.pull, Pic.pull_picClass, Pic.pull_comp, Pic.pull_id,
+-- Pic.eq_zero_of_isLocalRing, eval₂_mul_of_isHomogeneous,
+-- ProjSpace.X_mem_homogeneousSubmodule, ProjSpace,
+-- ProjSpace.coordRatio, ProjSpace.coordRatio_mul,
+-- ProjSpace.hyperplaneBundle, ProjSpace.isAffineOpen_chart,
+-- LineBundle.IsHomogCoords, LineBundle.IsLinearSystem,
+-- ProjSpace.isLinearSystem_hyperplaneBundle,
+-- IsLinearSystem.ext_of_transition_eq_mul, IsLinearSystem.isSection,
+-- IsLinearSystem.pull, IsLinearSystem.mul, IsHomogCoords.pull_iff,
+-- IsHomogCoords.smul, IsHomogCoords.map, IsHomogCoords.mul,
+-- IsHomogCoords.ne_zero, ProjSpace.exists_isHomogCoords,
+-- LineBundle.IsProjEmbedding, IsProjEmbedding.eq_of_isHomogCoords,
+-- IsProjEmbedding.of_isPullback, isProjEmbedding_projSpace,
+-- LineBundle.exists_picClass_eq_pull_hyperplane,
+-- IsLinearSystem.exists_hom_projSpace, HasProjEmbedding).
+-- Encoding. Pic X is the quotient of the set of line bundles on X whose
+-- index set lies in V(ω·2) (Lean's `Sigma (LineBundle X)` over ι : Type 0)
+-- by isomorphism, a group under the tensor product; Lean writes it
+-- additively, here it is a Cumulus Group with commutative product.
+-- Projective space Proj ℤ[X_i] with O(1) is not constructed through Proj:
+-- csGEProjectiveSpace(P, H, ι) says that P is a scheme with a line bundle
+-- H indexed by ι whose opens U_i (the charts D₊(X_i)) are affine with
+-- O(U_i) ≅ ℤ[Y_j : j ≠ i] by an isomorphism sending Y_j to the section
+-- whose function is the transition function g_ij (the source's
+-- coordRatio X_j/X_i, zero off U_i), g_ii being the function of 1; these
+-- charts and cocycles are the gluing data of ℙ^ι_ℤ, and existence and
+-- uniqueness up to unique isomorphism are admitted theorems. The source's
+-- ProjSpace.coordRatio and coordRatio_mul are then lbTrans(H, i, j) and
+-- the cocycle law of LineBundle(P, H). Products X × S of schemes (over
+-- Spec ℤ, Mathlib's binary products) are given by their universal
+-- property, csGESchemeProduct. The set of index sets of Pic is not
+-- needed for linear systems, which take any finite index set.
+-- Part of the GRH blueprint (layer 4, Lib/General/Geometry, stage S2).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.Geometry.ProjectiveSpace
+import GRH.General.Geometry.PointFunctions
+import GRH.Polynomial.Multivariate
+
+-- Section: The Picard group
+-- ProjectiveSpace.lean, Pic: line bundles indexed by sets in V(ω·2).
+def picBundles (X : Set) : Set :=
+  { L ∈ testStage × (𝒫(testStage × RingedSpace.opens(X)) ×
+      𝒫((testStage × testStage) × pointFns(X))) |
+    lbIndex(L) ∈ testStage ∧ LineBundle(X, L) }
+
+def picRelation (X : Set) : Set :=
+  { q ∈ picBundles(X) × picBundles(X) | LineBundleIso(X, fst(q), snd(q)) }
+
+def picCarrier (X : Set) : Set := picBundles(X) ⧸ picRelation(X)
+
+-- ProjectiveSpace.lean, LineBundle.picClass.
+def picClass (X L : Set) : Set := ⟦L⟧[picBundles(X), picRelation(X)]
+
+-- ProjectiveSpace.lean, the instance AddCommGroup (Pic X): the class of
+-- L ⊗ M, the class of L⁻¹, and the class of the trivial bundle.
+def picMul (X : Set) : Set :=
+  { (q, picClass(X, lineBundleMul(X, fst(q), snd(q)))) | q ∈ picBundles(X) × picBundles(X) }
+
+def picOperation (X : Set) : Set :=
+  { ((picClass(X, fst(q)), picClass(X, snd(q))), picMul(X)(q)) |
+    q ∈ picBundles(X) × picBundles(X) }
+
+def picInverse (X : Set) : Set :=
+  { (picClass(X, L), picClass(X, lineBundleInv(L))) | L ∈ picBundles(X) }
+
+def picGroup (X : Set) : Set :=
+  Group.mk(picCarrier(X), picOperation(X), picClass(X, lineBundleOne(X)), picInverse(X))
+
+-- ProjectiveSpace.lean, Pic.pull: [L] ↦ [p*L] for p : Y → X.
+def picPull (p : Set) : Set :=
+  { (picClass(homTarget(p), L), picClass(homSource(p), lineBundlePull(L, p))) |
+    L ∈ picBundles(homTarget(p)) }
+
+-- Section: Projective space
+-- Products of schemes by their universal property (Limits.prod).
+predicate csGESchemeProduct (Q q1 q2 X S : Set) :=
+  SchemeHom(q1, Q, X) ∧ SchemeHom(q2, Q, S) ∧
+  (∀ T, ∀ a, ∀ b, SchemeHom(a, T, X) → SchemeHom(b, T, S) →
+    (∃ u, SchemeHom(u, T, Q) ∧ compositeHom(q1, u) = a ∧ compositeHom(q2, u) = b ∧
+      (∀ v, SchemeHom(v, T, Q) → compositeHom(q1, v) = a → compositeHom(q2, v) = b →
+        v = u)))
+
+-- ProjectiveSpace.lean, ProjSpace, ProjSpace.hyperplaneBundle,
+-- ProjSpace.coordRatio, ProjSpace.isAffineOpen_chart: (P, H) is
+-- ℙ^ι_ℤ = Proj ℤ[X_i] with O(1): the charts U_i are affine with
+-- O(U_i) ≅ ℤ[Y_j : j ≠ i], Y_j ↦ X_j/X_i, whose function is g_ij.
+predicate csGEProjectiveSpace (P H ι : Set) :=
+  Scheme(P) ∧ LineBundle(P, H) ∧ lbIndex(H) = ι ∧ ι ∈ testStage ∧
+  (∀ i ∈ ι, IsAffineOpen(P, lbOpen(H, i)) ∧
+    lbTrans(H, i, i) = ofSection(P, lbOpen(H, i),
+      Ring.one(RingedSpace.sections(P)(lbOpen(H, i)))) ∧
+    (∃ φ, RingIso(φ, polynomialRing(integerRing, ι ∖ {i}),
+        RingedSpace.sections(P)(lbOpen(H, i))) ∧
+      (∀ j ∈ ι ∖ {i}, lbTrans(H, i, j) =
+        ofSection(P, lbOpen(H, i), φ(X(integerRing, ι ∖ {i}, j))))))
+
+-- Section: Homogeneous coordinates, linear systems, embeddings
+-- ProjectiveSpace.lean, LineBundle.IsHomogCoords: v : ι → A gives
+-- homogeneous coordinates of t : Spec A → X: t lands in U_j exactly when
+-- v_j is a unit, and then g_jk(t) = v_k / v_j.
+predicate IsHomogCoords (L A t v : Set) :=
+  ∀ j ∈ lbIndex(L), (LandsIn(t, lbOpen(L, j)) ↔ RingUnit(A, v(j))) ∧
+    (∀ k ∈ lbIndex(L), RingUnit(A, v(j)) →
+      lbTrans(L, j, k)((A, t)) = call2(Ring.mul(A), v(k), ringInverse(A, v(j))))
+
+-- The coordinates j ↦ g_ij(p) at a point p.
+def coordinateFamily (L i p : Set) : Set := { (j, lbTrans(L, i, j)(p)) | j ∈ lbIndex(L) }
+
+-- ProjectiveSpace.lean, LineBundle.IsLinearSystem: each g_ij is regular
+-- on U_i and zero off U_i, and at a point landing in U_i the g_i· are
+-- homogeneous coordinates.
+predicate IsLinearSystem (X L : Set) :=
+  LineBundle(X, L) ∧
+  (∀ i ∈ lbIndex(L), ∀ j ∈ lbIndex(L), IsRegularOn(X, lbTrans(L, i, j), lbOpen(L, i)) ∧
+    (∀ p ∈ pointPairs(X), ¬LandsIn(snd(p), lbOpen(L, i)) →
+      lbTrans(L, i, j)(p) = Ring.zero(fst(p)))) ∧
+  (∀ i ∈ lbIndex(L), ∀ p ∈ pointPairs(X), LandsIn(snd(p), lbOpen(L, i)) →
+    IsHomogCoords(L, fst(p), snd(p), coordinateFamily(L, i, p)))
+
+-- ProjectiveSpace.lean, LineBundle.IsProjEmbedding: L is a linear system,
+-- s : X → S is proper, and points with the same image in S and the same
+-- homogeneous coordinates in one chart are equal.
+predicate IsProjEmbedding (X L s : Set) :=
+  IsLinearSystem(X, L) ∧ IsProper(s) ∧
+  (∀ i ∈ lbIndex(L), ∀ A ∈ testRings, ∀ a ∈ schemePoints(X, A), ∀ b ∈ schemePoints(X, A),
+    LandsIn(a, lbOpen(L, i)) → LandsIn(b, lbOpen(L, i)) →
+    (∀ j ∈ lbIndex(L), lbTrans(L, i, j)((A, a)) = lbTrans(L, i, j)((A, b))) →
+    compositeHom(s, a) = compositeHom(s, b) → a = b)
+
+-- ProjectiveSpace.lean, HasProjEmbedding: some linear system with finitely
+-- many coordinates is a projective embedding for s.
+predicate HasProjEmbedding (X s : Set) := ∃ L, Finite(lbIndex(L)) ∧ IsProjEmbedding(X, L, s)
+
+-- The scaled vector (u v_i), the vector (φ(v_i)), and the products
+-- (v_i w_a) indexed by pairs.
+def scaleVector (A u v I : Set) : Set := { (i, call2(Ring.mul(A), u, v(i))) | i ∈ I }
+
+def mapVector (φ v I : Set) : Set := { (i, φ(v(i))) | i ∈ I }
+
+def productVector (A v w I K : Set) : Set :=
+  { (c, call2(Ring.mul(A), v(fst(c)), w(snd(c)))) | c ∈ I × K }
+
+-- The family j ↦ (i ↦ s_j(i)) read at a point: (s_j(i)(p))_j.
+def sectionCoordinates (s κ i p : Set) : Set := { (j, s(j)(i)(p)) | j ∈ κ }
+
+-- Section: Laws of line bundles and Pic
+-- ProjectiveSpace.lean, LineBundle.isUnit_transition.
+theorem LineBundle.isUnit_transition (X L i j p : Set)
+  requires bundle : LineBundle(X, L)
+  requires indices : i ∈ lbIndex(L) ∧ j ∈ lbIndex(L)
+  requires point : p ∈ pointPairs(X)
+  requires lands : LandsIn(snd(p), lbOpen(L, i)) ∧ LandsIn(snd(p), lbOpen(L, j))
+  shows RingUnit(fst(p), lbTrans(L, i, j)(p))
+proof
+  sorry
+
+-- ProjectiveSpace.lean, LineBundle.pull_comp, LineBundle.pull_id.
+theorem LineBundle.pull_comp (L p q X Y Z : Set)
+  requires bundle : LineBundle(X, L)
+  requires first : SchemeHom(p, Y, X)
+  requires second : SchemeHom(q, Z, Y)
+  shows lineBundlePull(L, compositeHom(p, q)) = lineBundlePull(lineBundlePull(L, p), q)
+proof
+  sorry
+
+theorem LineBundle.pull_id (X L : Set)
+  requires bundle : LineBundle(X, L)
+  shows lineBundlePull(L, identityHom(X)) = L
+proof
+  sorry
+
+-- ProjectiveSpace.lean, LineBundle.exists_section_mul: for π : Y → X flat,
+-- surjective and quasi-compact, a section s of L and a section u of
+-- π*(M ⊗ L⁻¹) constant on the fibres of π give a section r of M, zero off
+-- the opens, with r_i(πt) = u_(i,a)(t) s_a(πt); r is a frame when u and s
+-- are.
+theorem LineBundle.exists_section_mul (π L M u s X Y : Set)
+  requires small : csGESmallScheme(X) ∧ csGESmallScheme(Y)
+  requires hom : SchemeHom(π, Y, X)
+  requires fpqc : FlatHom(π) ∧ SurjectiveHom(π) ∧ QuasiCompactHom(π)
+  requires bundles : LineBundle(X, L) ∧ LineBundle(X, M)
+  requires sectionU : IsSection(Y, lineBundlePull(lineBundleMul(X, M, lineBundleInv(L)), π), u)
+  requires sectionS : IsSection(X, L, s)
+  requires fibres : ∀ c ∈ lbIndex(M) × lbIndex(L), ∀ B ∈ testRings,
+    ∀ t ∈ schemePoints(Y, B), ∀ t2 ∈ schemePoints(Y, B),
+      compositeHom(π, t) = compositeHom(π, t2) →
+      LandsIn(compositeHom(π, t), lbOpen(M, fst(c)) ∩ lbOpen(L, snd(c))) →
+      u(c)((B, t)) = u(c)((B, t2))
+  shows ∃ r, r ∈ lineBundleH0(X, M) ∧
+    (∀ i ∈ lbIndex(M), ∀ a ∈ lbIndex(L), ∀ A ∈ testRings, ∀ t ∈ schemePoints(Y, A),
+      LandsIn(compositeHom(π, t), lbOpen(M, i)) → LandsIn(compositeHom(π, t), lbOpen(L, a)) →
+      r(i)((A, compositeHom(π, t))) =
+        call2(Ring.mul(A), u((i, a))((A, t)), s(a)((A, compositeHom(π, t))))) ∧
+    (IsFrame(Y, lineBundlePull(lineBundleMul(X, M, lineBundleInv(L)), π), u) →
+      IsFrame(X, L, s) → IsFrame(X, M, r))
+proof
+  sorry
+
+-- ProjectiveSpace.lean, LineBundle.exists_isFrame_of_fpqc: fpqc descent
+-- of frames constant on the fibres.
+theorem LineBundle.exists_isFrame_of_fpqc (π L u X Y : Set)
+  requires small : csGESmallScheme(X) ∧ csGESmallScheme(Y)
+  requires hom : SchemeHom(π, Y, X)
+  requires fpqc : FlatHom(π) ∧ SurjectiveHom(π) ∧ QuasiCompactHom(π)
+  requires bundle : LineBundle(X, L)
+  requires frame : IsFrame(Y, lineBundlePull(L, π), u)
+  requires fibres : ∀ i ∈ lbIndex(L), ∀ B ∈ testRings,
+    ∀ t ∈ schemePoints(Y, B), ∀ t2 ∈ schemePoints(Y, B),
+      compositeHom(π, t) = compositeHom(π, t2) →
+      LandsIn(compositeHom(π, t), lbOpen(L, i)) → u(i)((B, t)) = u(i)((B, t2))
+  shows ∃ s, IsFrame(X, L, s)
+proof
+  sorry
+
+-- ProjectiveSpace.lean, LineBundle.IsIsomorphic.refl, exists_isFrame, mul.
+theorem LineBundleIso.refl (X L : Set)
+  requires bundle : LineBundle(X, L)
+  shows LineBundleIso(X, L, L)
+proof
+  sorry
+
+theorem LineBundleIso.exists_isFrame (X L M : Set)
+  requires small : csGESmallScheme(X)
+  requires bundles : LineBundle(X, L) ∧ LineBundle(X, M)
+  requires iso : LineBundleIso(X, L, M)
+  requires frame : ∃ v, IsFrame(X, M, v)
+  shows ∃ s, IsFrame(X, L, s)
+proof
+  sorry
+
+theorem LineBundleIso.mul (X L M N Q : Set)
+  requires bundles : LineBundle(X, L) ∧ LineBundle(X, M) ∧ LineBundle(X, N) ∧ LineBundle(X, Q)
+  requires first : LineBundleIso(X, L, M)
+  requires second : LineBundleIso(X, N, Q)
+  shows LineBundleIso(X, lineBundleMul(X, L, N), lineBundleMul(X, M, Q))
+proof
+  sorry
+
+-- ProjectiveSpace.lean, LineBundle.IsSection.pull, IsFrame.pull,
+-- IsFrame.inv, IsFrame.mul.
+def familyPull (p s I : Set) : Set := { (i, pointFnPull(p, s(i))) | i ∈ I }
+
+def pointFnInverse (X f : Set) : Set := { (q, ringInverse(fst(q), f(q))) | q ∈ pointPairs(X) }
+
+def lbFamilyInverse (X s I : Set) : Set := { (i, pointFnInverse(X, s(i))) | i ∈ I }
+
+def familyProduct (X u v I K : Set) : Set :=
+  { (c, pointFnMul(X, u(fst(c)), v(snd(c)))) | c ∈ I × K }
+
+theorem IsSection.pull (X Y L s p : Set)
+  requires bundle : LineBundle(X, L)
+  requires section : IsSection(X, L, s)
+  requires hom : SchemeHom(p, Y, X)
+  shows IsSection(Y, lineBundlePull(L, p), familyPull(p, s, lbIndex(L)))
+proof
+  sorry
+
+theorem IsFrame.pull (X Y L u p : Set)
+  requires bundle : LineBundle(X, L)
+  requires frame : IsFrame(X, L, u)
+  requires hom : SchemeHom(p, Y, X)
+  shows IsFrame(Y, lineBundlePull(L, p), familyPull(p, u, lbIndex(L)))
+proof
+  sorry
+
+theorem IsFrame.inv (X L u : Set)
+  requires bundle : LineBundle(X, L)
+  requires frame : IsFrame(X, L, u)
+  shows IsFrame(X, lineBundleInv(L), lbFamilyInverse(X, u, lbIndex(L)))
+proof
+  sorry
+
+theorem IsFrame.mul (X L M u v : Set)
+  requires bundles : LineBundle(X, L) ∧ LineBundle(X, M)
+  requires first : IsFrame(X, L, u)
+  requires second : IsFrame(X, M, v)
+  shows IsFrame(X, lineBundleMul(X, L, M), familyProduct(X, u, v, lbIndex(L), lbIndex(M)))
+proof
+  sorry
+
+-- ProjectiveSpace.lean, IsFrame.exists_eq_mul: with a frame u, every
+-- section s is c·u for a global function c.
+theorem IsFrame.exists_eq_mul (X L u s : Set)
+  requires small : csGESmallScheme(X)
+  requires bundle : LineBundle(X, L)
+  requires frame : IsFrame(X, L, u)
+  requires section : IsSection(X, L, s)
+  shows ∃ c ∈ sectionsOf(X, RingedSpace.points(X)), ∀ i ∈ lbIndex(L), ∀ p ∈ pointPairs(X),
+    LandsIn(snd(p), lbOpen(L, i)) →
+    s(i)(p) = pointFnMul(X, ofSection(X, RingedSpace.points(X), c), u(i))(p)
+proof
+  sorry
+
+-- ProjectiveSpace.lean, Pic and the instance AddCommGroup (Pic X):
+-- isomorphism is an equivalence on picBundles(X), and Pic X is an abelian
+-- group under the tensor product.
+theorem picRelation.equivalence (X : Set)
+  requires small : csGESmallScheme(X)
+  shows Equivalence(picBundles(X), picRelation(X))
+proof
+  sorry
+
+theorem picGroup.abelian (X : Set)
+  requires small : csGESmallScheme(X)
+  shows AbelianGroup(picGroup(X))
+proof
+  sorry
+
+-- ProjectiveSpace.lean, LineBundle.picClass_eq_of_le: a refinement e of
+-- the cover with matching transition functions has the same class.
+theorem picClass_eq_of_le (X L M e : Set)
+  requires small : csGESmallScheme(X)
+  requires bundles : L ∈ picBundles(X) ∧ M ∈ picBundles(X)
+  requires refine : FunctionBetween(e, lbIndex(M), lbIndex(L))
+  requires opens : ∀ a ∈ lbIndex(M), lbOpen(M, a) ⊆ lbOpen(L, e(a))
+  requires transitions : ∀ a ∈ lbIndex(M), ∀ b ∈ lbIndex(M), ∀ p ∈ pointPairs(X),
+    LandsIn(snd(p), lbOpen(M, a)) → lbTrans(M, a, b)(p) = lbTrans(L, e(a), e(b))(p)
+  shows picClass(X, L) = picClass(X, M)
+proof
+  sorry
+
+-- ProjectiveSpace.lean, picClass_eq_iff, picClass_mul,
+-- exists_isFrame_of_picClass_eq_zero.
+theorem picClass_eq_iff (X L M : Set)
+  requires small : csGESmallScheme(X)
+  requires bundles : L ∈ picBundles(X) ∧ M ∈ picBundles(X)
+  shows picClass(X, L) = picClass(X, M) ↔ LineBundleIso(X, L, M)
+proof
+  sorry
+
+theorem picClass_mul (X L M : Set)
+  requires small : csGESmallScheme(X)
+  requires bundles : L ∈ picBundles(X) ∧ M ∈ picBundles(X)
+  shows picClass(X, lineBundleMul(X, L, M)) =
+    call2(Group.mul(picGroup(X)), picClass(X, L), picClass(X, M))
+proof
+  sorry
+
+theorem exists_isFrame_of_picClass_eq_zero (X L : Set)
+  requires small : csGESmallScheme(X)
+  requires bundle : L ∈ picBundles(X)
+  requires trivial : picClass(X, L) = picClass(X, lineBundleOne(X))
+  shows ∃ s, IsFrame(X, L, s)
+proof
+  sorry
+
+-- ProjectiveSpace.lean, Pic.pull, Pic.pull_picClass, Pic.pull_comp,
+-- Pic.pull_id: a homomorphism Pic X → Pic Y, functorial.
+theorem picPull.hom (p X Y : Set)
+  requires small : csGESmallScheme(X) ∧ csGESmallScheme(Y)
+  requires hom : SchemeHom(p, Y, X)
+  shows GroupHom(picPull(p), picGroup(X), picGroup(Y))
+proof
+  sorry
+
+theorem picPull.picClass (p X Y L : Set)
+  requires small : csGESmallScheme(X) ∧ csGESmallScheme(Y)
+  requires hom : SchemeHom(p, Y, X)
+  requires bundle : L ∈ picBundles(X)
+  shows picPull(p)(picClass(X, L)) = picClass(Y, lineBundlePull(L, p))
+proof
+  sorry
+
+theorem picPull.comp (p q c X Y Z : Set)
+  requires small : csGESmallScheme(X) ∧ csGESmallScheme(Y) ∧ csGESmallScheme(Z)
+  requires first : SchemeHom(p, Y, X)
+  requires second : SchemeHom(q, Z, Y)
+  requires element : c ∈ picCarrier(X)
+  shows picPull(compositeHom(p, q))(c) = picPull(q)(picPull(p)(c))
+proof
+  sorry
+
+theorem picPull.id (X c : Set)
+  requires small : csGESmallScheme(X)
+  requires element : c ∈ picCarrier(X)
+  shows picPull(identityHom(X))(c) = c
+proof
+  sorry
+
+-- ProjectiveSpace.lean, Pic.eq_zero_of_isLocalRing: Pic Spec A = 0 for A
+-- local.
+theorem picCarrier.local_trivial (A c : Set)
+  requires test : A ∈ testRings
+  requires isLocal : LocalRing(A)
+  requires element : c ∈ picCarrier(Spec(A))
+  shows c = picClass(Spec(A), lineBundleOne(Spec(A)))
+proof
+  sorry
+
+-- Section: Polynomials and projective space
+-- ProjectiveSpace.lean, eval₂_mul_of_isHomogeneous: for a homogeneous
+-- polynomial a of degree n, eval₂ f (c v) a = cⁿ eval₂ f v a.
+theorem eval₂_mul_of_isHomogeneous (R S σ a f c v : Set, n : Nat)
+  requires rings : CommRing(R) ∧ CommRing(S)
+  requires homogeneous : MvHomogeneous(R, σ, a, n)
+  requires hom : RingHom(f, R, S)
+  requires scalar : c ∈ Ring.carrier(S)
+  requires vector : FunctionBetween(v, σ, Ring.carrier(S))
+  shows evaluationHom(R, S, σ, f, scaleVector(S, c, v, σ))(a) =
+    call2(Ring.mul(S), Ring.pow(S, c, n), evaluationHom(R, S, σ, f, v)(a))
+proof
+  sorry
+
+-- ProjectiveSpace.lean, ProjSpace.X_mem_homogeneousSubmodule.
+theorem ProjSpace.X_mem_homogeneousSubmodule (ι i : Set)
+  requires index : i ∈ ι
+  shows X(integerRing, ι, i) ∈ homogeneousPolynomials(integerRing, ι, 1)
+proof
+  sorry
+
+-- ProjectiveSpace.lean, ProjSpace: ℙ^ι_ℤ with O(1) exists and is unique up
+-- to a unique isomorphism matching the line bundles.
+theorem csGEProjectiveSpace.exists (ι : Set)
+  requires index : ι ∈ testStage
+  shows ∃ P, ∃ H, csGEProjectiveSpace(P, H, ι)
+proof
+  sorry
+
+theorem csGEProjectiveSpace.unique (P H P2 H2 ι : Set)
+  requires first : csGEProjectiveSpace(P, H, ι)
+  requires second : csGEProjectiveSpace(P2, H2, ι)
+  shows ∃ m, LocallyRingedIso(m, P, P2) ∧ lineBundlePull(H2, m) = H ∧
+    (∀ n, LocallyRingedIso(n, P, P2) → lineBundlePull(H2, n) = H → n = m)
+proof
+  sorry
+
+-- ProjectiveSpace.lean, ProjSpace.coordRatio_mul.
+theorem ProjSpace.coordRatio_mul (P H ι i j k A t : Set)
+  requires space : csGEProjectiveSpace(P, H, ι)
+  requires indices : i ∈ ι ∧ j ∈ ι ∧ k ∈ ι
+  requires test : A ∈ testRings
+  requires point : t ∈ schemePoints(P, A)
+  requires lands : LandsIn(t, lbOpen(H, i) ∩ lbOpen(H, j))
+  shows call2(Ring.mul(A), lbTrans(H, i, j)((A, t)), lbTrans(H, j, k)((A, t))) =
+    lbTrans(H, i, k)((A, t))
+proof
+  sorry
+
+-- ProjectiveSpace.lean, ProjSpace.isLinearSystem_hyperplaneBundle.
+theorem ProjSpace.isLinearSystem_hyperplaneBundle (P H ι : Set)
+  requires space : csGEProjectiveSpace(P, H, ι)
+  shows IsLinearSystem(P, H)
+proof
+  sorry
+
+-- Section: Laws of linear systems and coordinates
+-- ProjectiveSpace.lean, IsLinearSystem.ext_of_transition_eq_mul: two
+-- linear systems on the same index set related by M_jk = M_ji L_ik are
+-- equal.
+theorem IsLinearSystem.ext_of_transition_eq_mul (X L M : Set)
+  requires small : csGESmallScheme(X)
+  requires systems : IsLinearSystem(X, L) ∧ IsLinearSystem(X, M)
+  requires index : lbIndex(L) = lbIndex(M)
+  requires relation : ∀ i ∈ lbIndex(L), ∀ j ∈ lbIndex(L), ∀ k ∈ lbIndex(L),
+    ∀ p ∈ pointPairs(X), LandsIn(snd(p), lbOpen(L, i)) → LandsIn(snd(p), lbOpen(M, j)) →
+    lbTrans(M, j, k)(p) = call2(Ring.mul(fst(p)), lbTrans(M, j, i)(p), lbTrans(L, i, k)(p))
+  shows M = L
+proof
+  sorry
+
+-- ProjectiveSpace.lean, IsLinearSystem.isSection: i ↦ g_ij is a section.
+def transitionColumn (L j : Set) : Set := { (i, lbTrans(L, i, j)) | i ∈ lbIndex(L) }
+
+theorem IsLinearSystem.isSection (X M j : Set)
+  requires system : IsLinearSystem(X, M)
+  requires index : j ∈ lbIndex(M)
+  shows IsSection(X, M, transitionColumn(M, j))
+proof
+  sorry
+
+-- ProjectiveSpace.lean, IsLinearSystem.pull, IsLinearSystem.mul.
+theorem IsLinearSystem.pull (X Y L p : Set)
+  requires system : IsLinearSystem(X, L)
+  requires hom : SchemeHom(p, Y, X)
+  shows IsLinearSystem(Y, lineBundlePull(L, p))
+proof
+  sorry
+
+theorem IsLinearSystem.mul (X L N : Set)
+  requires first : IsLinearSystem(X, L)
+  requires second : IsLinearSystem(X, N)
+  shows IsLinearSystem(X, lineBundleMul(X, L, N))
+proof
+  sorry
+
+-- ProjectiveSpace.lean, IsHomogCoords.pull_iff, smul, map, mul, ne_zero.
+theorem IsHomogCoords.pull_iff (X Y L p A t v : Set)
+  requires bundle : LineBundle(X, L)
+  requires hom : SchemeHom(p, Y, X)
+  requires test : A ∈ testRings
+  requires point : t ∈ schemePoints(Y, A)
+  shows IsHomogCoords(lineBundlePull(L, p), A, t, v) ↔
+    IsHomogCoords(L, A, compositeHom(p, t), v)
+proof
+  sorry
+
+theorem IsHomogCoords.smul (X L A t v u : Set)
+  requires bundle : LineBundle(X, L)
+  requires test : A ∈ testRings
+  requires point : t ∈ schemePoints(X, A)
+  requires vector : FunctionBetween(v, lbIndex(L), Ring.carrier(A))
+  requires coords : IsHomogCoords(L, A, t, v)
+  requires unit : RingUnit(A, u)
+  shows IsHomogCoords(L, A, t, scaleVector(A, u, v, lbIndex(L)))
+proof
+  sorry
+
+theorem IsHomogCoords.map (X L A B t v i φ : Set)
+  requires system : IsLinearSystem(X, L)
+  requires tests : A ∈ testRings ∧ B ∈ testRings
+  requires point : t ∈ schemePoints(X, A)
+  requires vector : FunctionBetween(v, lbIndex(L), Ring.carrier(A))
+  requires coords : IsHomogCoords(L, A, t, v)
+  requires index : i ∈ lbIndex(L)
+  requires unit : RingUnit(A, v(i))
+  requires hom : RingHom(φ, A, B)
+  shows IsHomogCoords(L, B, compositeHom(t, specMap(φ, A, B)), mapVector(φ, v, lbIndex(L)))
+proof
+  sorry
+
+theorem IsHomogCoords.mul (X L N A t v w : Set)
+  requires bundles : LineBundle(X, L) ∧ LineBundle(X, N)
+  requires test : A ∈ testRings
+  requires point : t ∈ schemePoints(X, A)
+  requires vectors : FunctionBetween(v, lbIndex(L), Ring.carrier(A)) ∧
+    FunctionBetween(w, lbIndex(N), Ring.carrier(A))
+  requires first : IsHomogCoords(L, A, t, v)
+  requires second : IsHomogCoords(N, A, t, w)
+  shows IsHomogCoords(lineBundleMul(X, L, N), A, t, productVector(A, v, w, lbIndex(L), lbIndex(N)))
+proof
+  sorry
+
+theorem IsHomogCoords.ne_zero (X L A t v : Set)
+  requires bundle : LineBundle(X, L)
+  requires test : A ∈ testRings
+  requires isLocal : LocalRing(A)
+  requires point : t ∈ schemePoints(X, A)
+  requires coords : IsHomogCoords(L, A, t, v)
+  shows ∃ i ∈ lbIndex(L), v(i) ≠ Ring.zero(A)
+proof
+  sorry
+
+-- ProjectiveSpace.lean, ProjSpace.exists_isHomogCoords: a vector with a
+-- unit entry gives the homogeneous coordinates of an A-point of ℙ^ι × S
+-- over any b : Spec A → S.
+theorem ProjSpace.exists_isHomogCoords (P H ι Q q1 q2 S A b v i : Set)
+  requires space : csGEProjectiveSpace(P, H, ι)
+  requires product : csGESchemeProduct(Q, q1, q2, P, S)
+  requires test : A ∈ testRings
+  requires base : b ∈ schemePoints(S, A)
+  requires vector : FunctionBetween(v, ι, Ring.carrier(A))
+  requires index : i ∈ ι
+  requires unit : RingUnit(A, v(i))
+  shows ∃ s ∈ schemePoints(Q, A), compositeHom(q2, s) = b ∧
+    IsHomogCoords(lineBundlePull(H, q1), A, s, v)
+proof
+  sorry
+
+-- Section: Projective embeddings
+-- ProjectiveSpace.lean, IsProjEmbedding.eq_of_isHomogCoords.
+theorem IsProjEmbedding.eq_of_isHomogCoords (X L s A a t v : Set)
+  requires embedding : IsProjEmbedding(X, L, s)
+  requires test : A ∈ testRings
+  requires points : a ∈ schemePoints(X, A) ∧ t ∈ schemePoints(X, A)
+  requires base : compositeHom(s, a) = compositeHom(s, t)
+  requires first : IsHomogCoords(L, A, a, v)
+  requires second : IsHomogCoords(L, A, t, v)
+  requires lands : ∃ i ∈ lbIndex(L), LandsIn(a, lbOpen(L, i))
+  shows a = t
+proof
+  sorry
+
+-- ProjectiveSpace.lean, IsProjEmbedding.of_isPullback: projective
+-- embeddings are stable under base change.
+theorem IsProjEmbedding.of_isPullback (X L s Y p t b : Set)
+  requires embedding : IsProjEmbedding(X, L, s)
+  requires pullback : IsSchemePullback(Y, p, t, s, b)
+  shows IsProjEmbedding(Y, lineBundlePull(L, p), t)
+proof
+  sorry
+
+-- ProjectiveSpace.lean, isProjEmbedding_projSpace: for κ finite, the
+-- pull-back of O(1) to ℙ^κ × S embeds it over S along the projection.
+theorem isProjEmbedding_projSpace (P H κ Q q1 q2 S : Set)
+  requires space : csGEProjectiveSpace(P, H, κ)
+  requires finite : Finite(κ)
+  requires product : csGESchemeProduct(Q, q1, q2, P, S)
+  shows IsProjEmbedding(Q, lineBundlePull(H, q1), q2)
+proof
+  sorry
+
+-- ProjectiveSpace.lean, LineBundle.exists_picClass_eq_pull_hyperplane:
+-- sections s_j (j ∈ κ, finite) of L with no common zero at the field
+-- points through a surjective p : Y → X give f : X → ℙ^κ with f*O(1) of
+-- the class of L and homogeneous coordinates (s_j).
+theorem LineBundle.exists_picClass_eq_pull_hyperplane (P H κ X Y L p s : Set)
+  requires space : csGEProjectiveSpace(P, H, κ)
+  requires finite : Finite(κ)
+  requires small : csGESmallScheme(X) ∧ csGESmallScheme(Y)
+  requires bundle : L ∈ picBundles(X)
+  requires hom : SchemeHom(p, Y, X) ∧ SurjectiveHom(p)
+  requires sections : ∀ j ∈ κ, IsSection(X, L, s(j))
+  requires nonvanishing : ∀ i ∈ lbIndex(L), ∀ K ∈ testRings, Field(K) →
+    ∀ t ∈ schemePoints(Y, K), LandsIn(compositeHom(p, t), lbOpen(L, i)) →
+      (∃ j ∈ κ, s(j)(i)((K, compositeHom(p, t))) ≠ Ring.zero(K))
+  shows ∃ f, SchemeHom(f, X, P) ∧
+    picClass(X, L) = picClass(X, lineBundlePull(H, f)) ∧
+    (∀ i ∈ lbIndex(L), ∀ q ∈ pointPairs(X), LandsIn(snd(q), lbOpen(L, i)) →
+      IsHomogCoords(lineBundlePull(H, f), fst(q), snd(q), sectionCoordinates(s, κ, i, q)))
+proof
+  sorry
+
+-- ProjectiveSpace.lean, IsLinearSystem.exists_hom_projSpace: a linear
+-- system N with finite index set κ is the pull-back of O(1), cover and
+-- transition functions included, along some X → ℙ^κ × S over S.
+theorem IsLinearSystem.exists_hom_projSpace (P H κ Q q1 q2 X S N s : Set)
+  requires space : csGEProjectiveSpace(P, H, κ)
+  requires finite : Finite(κ)
+  requires product : csGESchemeProduct(Q, q1, q2, P, S)
+  requires small : csGESmallScheme(X)
+  requires system : IsLinearSystem(X, N)
+  requires index : lbIndex(N) = κ
+  requires base : SchemeHom(s, X, S)
+  shows ∃ j, SchemeHom(j, X, Q) ∧ compositeHom(q2, j) = s ∧
+    lineBundlePull(lineBundlePull(H, q1), j) = N
+proof
+  sorry

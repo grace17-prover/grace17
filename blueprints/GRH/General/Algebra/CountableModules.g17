@@ -1,0 +1,197 @@
+-- Countability of finite-dimensional objects over countable bases: the
+-- functions from a finite set to a countable set form a countable set, a
+-- finitely generated module over a countable ring is countable, and a
+-- number field is countable.
+-- Source: Mathlib's Countable instances (Finite.instCountablePi,
+-- Module.Finite countability through Finsupp, and
+-- NumberField's Countable instance used by
+-- grh-compact/src/Lib/Adelic/Adeles/AdeleTopology.lean).
+-- Part of the GRH blueprint (layer 2, Lib/General).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.Algebra.CountableModules
+import GRH.NumberField.Basic
+import Grace.Cumulus.Cardinal.CountableClosure
+import Grace.Cumulus.Rat.Countable
+
+section CountableModules
+
+-- Section: Functions on a finite set
+-- f ↦ (f|F, f(a)), from the functions F ∪ {a} → A to (F → A) × A.
+defgraph p2acSplitPoint (A F a : Set) (f ∈ functionSpace(F ∪ {a}, A)) :
+    functionSpace(F, A) × A := (restrict(f, F), f(a))
+proof
+  have fn := functionSpace.mem_iff.forward with member
+  have sub := union2.subset_left at F, {a}
+  have closed : ∀ x ∈ F, f(x) ∈ A by
+    intros x hx
+    exact FunctionBetween.apply_closed with fn, (sub with x, hx)
+  have restricted := restrict.function at f, F ∪ {a}, A, F, A with fn, sub, closed
+  have rIn := functionSpace.mem_iff.backward with restricted
+  have aIn : a ∈ F ∪ {a} by simp
+  have last := FunctionBetween.apply_closed with fn, aIn
+  exact product.pair with rIn, last
+
+-- The subsets F of S with countably many functions F → A.
+def p2acCountableFns (S A : Set) : Set := { F ∈ 𝒫(S) | Countable(functionSpace(F, A)) }
+
+-- The functions from a finite set to a countable set form a countable set
+-- (Mathlib's Countable instance of a finite product of countable types).
+theorem functionSpace.countable_of_finite (S A : Set)
+  requires finite : Finite(S)
+  requires countable : Countable(A)
+  shows Countable(functionSpace(S, A))
+proof
+  have base : ∅ ∈ p2acCountableFns(S, A) by
+    simp [p2acCountableFns]
+    refine ⟨?_, ?_⟩
+    . apply powerset.membership_iff.backward
+      intros x hx
+      exfalso
+      exact set.empty with hx
+    . have finiteE := Finite.singleton at ∅
+      have single := Countable.of_finite with finiteE
+      have sub : functionSpace(∅, A) ⊆ {∅} by
+        intros g hg
+        rw singleton.membership
+        have fn := functionSpace.mem_iff.forward with hg
+        have empty := FunctionBetween.empty at A
+        apply FunctionBetween.ext with fn, empty
+        intros x hx
+        exfalso
+        exact set.empty with hx
+      exact Countable.subset with single, sub
+  have step : ∀ F ⊆ S, Finite(F) → ∀ a ∈ S, a ∉ F →
+      F ∈ p2acCountableFns(S, A) →
+      F ∪ {a} ∈ p2acCountableFns(S, A) by
+    intros F FS finiteF a aS aF hF
+    simp [p2acCountableFns] at hF
+    obtain ⟨_, ih⟩ := hF
+    simp [p2acCountableFns]
+    refine ⟨?_, ?_⟩
+    . apply powerset.membership_iff.backward
+      intros x hx
+      simp at hx
+      rcases hx with xF | xa
+      . exact FS with x, xF
+      . rw xa
+        exact aS
+    . have product := Countable.product with ih, countable
+      have fn := p2acSplitPoint.function at A, F, a
+      have sub := union2.subset_left at F, {a}
+      have aIn : a ∈ F ∪ {a} by simp
+      have injective : InjectiveBetween(p2acSplitPoint(A, F, a), functionSpace(F ∪ {a}, A),
+          functionSpace(F, A) × A) by
+        refine ⟨fn, ?_⟩
+        intros f hf g hg z hz rf rg
+        have vf := FunctionBetween.apply_value with fn, hf, rf
+        have vg := FunctionBetween.apply_value with fn, hg, rg
+        rw (p2acSplitPoint.value at A, F, a, f with hf) at vf
+        rw (p2acSplitPoint.value at A, F, a, g with hg) at vg
+        rw ← vg at vf
+        obtain ⟨restrictEq, lastEq⟩ := orderedPair.injective with vf
+        have fnF := functionSpace.mem_iff.forward with hf
+        have fnG := functionSpace.mem_iff.forward with hg
+        have closedF : ∀ x ∈ F, f(x) ∈ A by
+          intros x hx
+          exact FunctionBetween.apply_closed with fnF, (sub with x, hx)
+        have closedG : ∀ x ∈ F, g(x) ∈ A by
+          intros x hx
+          exact FunctionBetween.apply_closed with fnG, (sub with x, hx)
+        apply FunctionBetween.ext with fnF, fnG
+        intros x hx
+        simp at hx
+        rcases hx with below | top
+        . have af := restrict.apply at f, F ∪ {a}, A, F, A, x with fnF, sub, closedF, below
+          have ag := restrict.apply at g, F ∪ {a}, A, F, A, x with fnG, sub, closedG, below
+          rw [← af, ← ag, restrictEq]
+        . rw top
+          exact lastEq
+      exact Countable.of_injection with injective, product
+  have all := Finite.induction at S, p2acCountableFns(S, A) with base, step
+  have self : S ⊆ S by
+    intros x hx
+    exact hx
+  have member := all with S, self, finite
+  simp [p2acCountableFns] at member
+  exact member.right
+
+-- Section: Finitely generated modules
+-- The linear combinations of a family v over I, and c ↦ Σ cᵢ vᵢ onto them.
+def p2acCombos (M R I v : Set) : Set :=
+  { moduleCombination(M, R, I, c, v) | c ∈ functionSpace(I, Ring.carrier(R)) }
+
+defgraph p2acCombo (M R I v : Set) (c ∈ functionSpace(I, Ring.carrier(R))) :
+    p2acCombos(M, R, I, v) := moduleCombination(M, R, I, c, v)
+proof
+  simp [p2acCombos]
+
+-- A finitely generated module over a countable ring is countable
+-- (Module.Finite with Countable R).
+theorem FinitelyGeneratedModule.countable (M R : Set)
+  requires ring : Ring(R)
+  requires generated : FinitelyGeneratedModule(M, R)
+  requires countable : Countable(Ring.carrier(R))
+  shows Countable(Module.carrier(M))
+proof
+  obtain ⟨module, S, SM, finiteS, spans⟩ := generated
+  have inclusion := identity.inclusion with SM
+  have law := moduleSpan.range_family_of at R, M, S, identity(S) with ring, module, finiteS,
+    inclusion
+  have image := functionImage.identity at S, Module.carrier(M) with SM
+  rw image at law
+  have functions := functionSpace.countable_of_finite at S, Ring.carrier(R) with finiteS, countable
+  have fn := p2acCombo.function at M, R, S, identity(S)
+  have surjective : SurjectiveBetween(p2acCombo(M, R, S, identity(S)),
+      functionSpace(S, Ring.carrier(R)), p2acCombos(M, R, S, identity(S))) by
+    refine ⟨fn, ?_⟩
+    intros y hy
+    simp [p2acCombos] at hy
+    obtain ⟨c, cIn, eq⟩ := hy
+    refine ⟨c, cIn, ?_⟩
+    have rel := FunctionBetween.relates_apply with fn, cIn
+    rw (p2acCombo.value at M, R, S, identity(S), c with cIn) at rel
+    rw ← eq
+    exact rel
+  have combos := Countable.of_surjection with functions, surjective
+  have sub : Module.carrier(M) ⊆ p2acCombos(M, R, S, identity(S)) by
+    intros w hw
+    rw ← spans at hw
+    rw law at hw
+    unfold familyCombinations at hw
+    obtain ⟨_, c, cFn, eq⟩ := hw
+    have cIn := functionSpace.mem_iff.backward with cFn
+    simp [p2acCombos]
+    refine ⟨c, cIn, ?_⟩
+    symm
+    exact eq
+  exact Countable.subset with combos, sub
+
+-- Section: Number fields
+-- A number field is countable (the Countable instance of a number field:
+-- a finite-dimensional ℚ-vector space).
+theorem NumberField.countable (K : Set)
+  requires numberField : NumberField(K)
+  shows Countable(Ring.carrier(K))
+proof
+  obtain ⟨_, _, finiteDim⟩ := numberField
+  obtain ⟨fieldQ, generated⟩ := finiteDim
+  have ringQ := CommRing.to_ring with (Field.to_comm_ring with fieldQ)
+  have rat := rationals.countable
+  have qCountable : Countable(Ring.carrier(rationalRing)) by
+    unfold rationalRing
+    rw Ring.mk.carrier
+    exact rat
+  have countableM := FinitelyGeneratedModule.countable at rationalModule(K), rationalRing with
+    ringQ, generated, qCountable
+  unfold rationalModule at countableM
+  unfold algebraModule at countableM
+  rw Module.mk.carrier at countableM
+  unfold algebraCarrier at countableM
+  unfold rationalAlgebra at countableM
+  rw Algebra.mk.ring at countableM
+  exact countableM
+
+end CountableModules

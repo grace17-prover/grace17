@@ -1,0 +1,640 @@
+-- An endomorphism g of a finite-dimensional space V with a g-stable
+-- subspace U: from bases of U and of V/U, a basis of V indexed by the
+-- disjoint union, in which the matrix of g is block upper triangular with
+-- diagonal blocks the matrices of g|U and of the map g induces on V/U
+-- (Mathlib: LinearMap.charpoly of the restriction and the quotient map,
+-- through Matrix.fromBlocks).
+-- Part of the GRH blueprint (general linear algebra).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.LinearAlgebra.InvariantCharpoly
+import GRH.General.LinearAlgebra.QuotientSection
+import GRH.General.LinearAlgebra.BlockCharpoly
+
+-- Section: Families on a disjoint union
+-- The family on I ⊎ J that is a on I and d on J.
+defgraph p2ajLeft (X I a : Set) (k ∈ I × {0}) : X := a(fst(k))
+requires family : a : I → X
+proof
+  obtain ⟨_, x, hx, s, hs, shape⟩ := product.membership.forward with member
+  rw [shape, fst.pair]
+  exact FunctionBetween.apply_closed with family, hx
+
+defgraph p2ajRight (X J d : Set) (k ∈ J × {1}) : X := d(fst(k))
+requires family : d : J → X
+proof
+  obtain ⟨_, x, hx, s, hs, shape⟩ := product.membership.forward with member
+  rw [shape, fst.pair]
+  exact FunctionBetween.apply_closed with family, hx
+
+def p2ajJoin (X I J a d : Set) : Set := p2ajLeft(X, I, a) ∪ p2ajRight(X, J, d)
+
+theorem p2aj.join (X I J a d : Set)
+  requires first : a : I → X
+  requires second : d : J → X
+  shows (p2ajJoin(X, I, J, a, d) : I ⊎ J → X) ∧
+    (∀ i ∈ I, p2ajJoin(X, I, J, a, d)((i, 0)) = a(i)) ∧
+    (∀ j ∈ J, p2ajJoin(X, I, J, a, d)((j, 1)) = d(j)) ∧
+    compose(p2ajJoin(X, I, J, a, d), cldATagMap(I, 0), I, I ⊎ J, X) = a ∧
+    compose(p2ajJoin(X, I, J, a, d), cldATagMap(J, 1), J, I ⊎ J, X) = d
+proof
+  have left := p2ajLeft.function at X, I, a with first
+  have right := p2ajRight.function at X, J, d with second
+  have disjointSets := cldA.disjoint_tags at I, J
+  have disjoint : Disjoint(I × {0}, J × {1})
+    unfold Disjoint
+    exact disjointSets
+  have union := FunctionBetween.union_disjoint with left, right, disjoint
+  rw union2.idempotent at union
+  have eqDS : I ⊎ J = (I × {0}) ∪ (J × {1})
+    unfold disjointSum
+    rfl
+  have cF : p2ajJoin(X, I, J, a, d) : I ⊎ J → X
+    unfold p2ajJoin
+    rw eqDS
+    exact union
+  have atLeft : ∀ i ∈ I, p2ajJoin(X, I, J, a, d)((i, 0)) = a(i)
+    intros i hi
+    have k := product.pair at i, 0, I, {0} with hi, (singleton.self at 0)
+    have a2 := FunctionBetween.union_apply_left with left, right, disjoint, k
+    have a3 := p2ajLeft.value at X, I, a, (i, 0) with first, k
+    unfold p2ajJoin
+    rw [a2, a3, fst.pair]
+  have atRight : ∀ j ∈ J, p2ajJoin(X, I, J, a, d)((j, 1)) = d(j)
+    intros j hj
+    have k := product.pair at j, 1, J, {1} with hj, (singleton.self at 1)
+    have a2 := FunctionBetween.union_apply_right with left, right, disjoint, k
+    have a3 := p2ajRight.value at X, J, d, (j, 1) with second, k
+    unfold p2ajJoin
+    rw [a2, a3, fst.pair]
+  obtain ⟨tag0, tag1⟩ := cldATagMap.into_sum at I, J
+  have k0 := compose.function at p2ajJoin(X, I, J, a, d), cldATagMap(I, 0), I, I ⊎ J, X with tag0, cF
+  have k1 := compose.function at p2ajJoin(X, I, J, a, d), cldATagMap(J, 1), J, I ⊎ J, X with tag1, cF
+  refine ⟨cF, atLeft, atRight, ?_, ?_⟩
+  . apply FunctionBetween.ext with k0, first
+    intros i hi
+    have a1 := compose.apply at p2ajJoin(X, I, J, a, d), cldATagMap(I, 0), I, I ⊎ J, X, i with tag0, cF, hi
+    have tv := cldATagMap.value at I, 0, i with hi
+    rw [a1, tv]
+    exact atLeft with i, hi
+  . apply FunctionBetween.ext with k1, second
+    intros j hj
+    have a1 := compose.apply at p2ajJoin(X, I, J, a, d), cldATagMap(J, 1), J, I ⊎ J, X, j with tag1, cF, hj
+    have tv := cldATagMap.value at J, 1, j with hj
+    rw [a1, tv]
+    exact atRight with j, hj
+
+-- Σ_{k ∈ I ⊎ J} c(k) v(k) = Σ_{i ∈ I} c(i,0) v(i,0) + Σ_{j ∈ J} c(j,1) v(j,1).
+theorem p2aj.combination.split (R M I J c v : Set)
+  requires ring : Ring(R)
+  requires module : Module(M, R)
+  requires finiteI : Finite(I)
+  requires finiteJ : Finite(J)
+  requires coefficients : c : I ⊎ J → R.carrier
+  requires vectors : v : I ⊎ J → M.carrier
+  shows moduleCombination(M, R, I ⊎ J, c, v) =
+    call2(Module.add(M),
+      moduleCombination(M, R, I, compose(c, cldATagMap(I, 0), I, I ⊎ J, R.carrier),
+        compose(v, cldATagMap(I, 0), I, I ⊎ J, M.carrier)),
+      moduleCombination(M, R, J, compose(c, cldATagMap(J, 1), J, I ⊎ J, R.carrier),
+        compose(v, cldATagMap(J, 1), J, I ⊎ J, M.carrier)))
+proof
+  obtain ⟨tag0, tag1⟩ := cldATagMap.into_sum at I, J
+  have termsF := combinationTerms.function at M, R, I ⊎ J, c, v with module, coefficients, vectors
+  have split := cldA.sum_disjoint_sum at R, M, I, J, combinationTerms(M, R, I ⊎ J, c, v) with ring, module, finiteI, finiteJ, termsF
+  have c0 := compose.function at c, cldATagMap(I, 0), I, I ⊎ J, R.carrier with tag0, coefficients
+  have c1 := compose.function at c, cldATagMap(J, 1), J, I ⊎ J, R.carrier with tag1, coefficients
+  have v0 := compose.function at v, cldATagMap(I, 0), I, I ⊎ J, M.carrier with tag0, vectors
+  have v1 := compose.function at v, cldATagMap(J, 1), J, I ⊎ J, M.carrier with tag1, vectors
+  have t0 := compose.function at combinationTerms(M, R, I ⊎ J, c, v), cldATagMap(I, 0), I, I ⊎ J, M.carrier with tag0, termsF
+  have t1 := compose.function at combinationTerms(M, R, I ⊎ J, c, v), cldATagMap(J, 1), J, I ⊎ J, M.carrier with tag1, termsF
+  have termsI := combinationTerms.function at M, R, I, compose(c, cldATagMap(I, 0), I, I ⊎ J, R.carrier), compose(v, cldATagMap(I, 0), I, I ⊎ J, M.carrier) with module, c0, v0
+  have termsJ := combinationTerms.function at M, R, J, compose(c, cldATagMap(J, 1), J, I ⊎ J, R.carrier), compose(v, cldATagMap(J, 1), J, I ⊎ J, M.carrier) with module, c1, v1
+  have agree0 : ∀ i ∈ I, compose(combinationTerms(M, R, I ⊎ J, c, v), cldATagMap(I, 0), I, I ⊎ J, M.carrier)(i) = combinationTerms(M, R, I, compose(c, cldATagMap(I, 0), I, I ⊎ J, R.carrier), compose(v, cldATagMap(I, 0), I, I ⊎ J, M.carrier))(i)
+    intros i hi
+    have ti := FunctionBetween.apply_closed with tag0, hi
+    have a1 := compose.apply at combinationTerms(M, R, I ⊎ J, c, v), cldATagMap(I, 0), I, I ⊎ J, M.carrier, i with tag0, termsF, hi
+    have a2 := combinationTerms.value at M, R, I ⊎ J, c, v, cldATagMap(I, 0)(i) with module, coefficients, vectors, ti
+    have a4 := combinationTerms.value at M, R, I, compose(c, cldATagMap(I, 0), I, I ⊎ J, R.carrier), compose(v, cldATagMap(I, 0), I, I ⊎ J, M.carrier), i with module, c0, v0, hi
+    have a5 := compose.apply at c, cldATagMap(I, 0), I, I ⊎ J, R.carrier, i with tag0, coefficients, hi
+    have a6 := compose.apply at v, cldATagMap(I, 0), I, I ⊎ J, M.carrier, i with tag0, vectors, hi
+    rw [a1, a2, a4, a5, a6]
+  have agree1 : ∀ j ∈ J, compose(combinationTerms(M, R, I ⊎ J, c, v), cldATagMap(J, 1), J, I ⊎ J, M.carrier)(j) = combinationTerms(M, R, J, compose(c, cldATagMap(J, 1), J, I ⊎ J, R.carrier), compose(v, cldATagMap(J, 1), J, I ⊎ J, M.carrier))(j)
+    intros j hj
+    have tj := FunctionBetween.apply_closed with tag1, hj
+    have a1 := compose.apply at combinationTerms(M, R, I ⊎ J, c, v), cldATagMap(J, 1), J, I ⊎ J, M.carrier, j with tag1, termsF, hj
+    have a2 := combinationTerms.value at M, R, I ⊎ J, c, v, cldATagMap(J, 1)(j) with module, coefficients, vectors, tj
+    have a4 := combinationTerms.value at M, R, J, compose(c, cldATagMap(J, 1), J, I ⊎ J, R.carrier), compose(v, cldATagMap(J, 1), J, I ⊎ J, M.carrier), j with module, c1, v1, hj
+    have a5 := compose.apply at c, cldATagMap(J, 1), J, I ⊎ J, R.carrier, j with tag1, coefficients, hj
+    have a6 := compose.apply at v, cldATagMap(J, 1), J, I ⊎ J, M.carrier, j with tag1, vectors, hj
+    rw [a1, a2, a4, a5, a6]
+  have s0 := moduleSum.congr at R, M, I, compose(combinationTerms(M, R, I ⊎ J, c, v), cldATagMap(I, 0), I, I ⊎ J, M.carrier), combinationTerms(M, R, I, compose(c, cldATagMap(I, 0), I, I ⊎ J, R.carrier), compose(v, cldATagMap(I, 0), I, I ⊎ J, M.carrier)) with ring, module, finiteI, t0, termsI, agree0
+  have s1 := moduleSum.congr at R, M, J, compose(combinationTerms(M, R, I ⊎ J, c, v), cldATagMap(J, 1), J, I ⊎ J, M.carrier), combinationTerms(M, R, J, compose(c, cldATagMap(J, 1), J, I ⊎ J, R.carrier), compose(v, cldATagMap(J, 1), J, I ⊎ J, M.carrier)) with ring, module, finiteJ, t1, termsJ, agree1
+  unfold moduleCombination
+  rw [split, s0, s1]
+
+-- Section: The adapted basis
+-- For a section s of V → V/U, bases bU of U (indexed by m) and bQ of V/U
+-- (indexed by r) give the basis (bU, s∘bQ) of V indexed by m ⊎ r.
+theorem p2aj.adapted.basis (K V U m bU r bQ : Set)
+  requires field : Field(K)
+  requires fd : FiniteDimensional(V, K)
+  requires moduleV : Module(V, K)
+  requires sub : SubmoduleOf(U, V, K)
+  requires finiteM : Finite(m)
+  requires finiteR : Finite(r)
+  requires basisU : ModuleBasis(submoduleModule(V, K, U), K, m, bU)
+  requires basisQ : ModuleBasis(quotientModule(V, K, U), K, r, bQ)
+  shows ∃ s, LinearMap(s, quotientModule(V, K, U), K, V) ∧
+    (∀ y ∈ Module.carrier(quotientModule(V, K, U)), quotientModuleMap(V, U)(s(y)) = y) ∧
+    ModuleBasis(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))))
+proof
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  obtain ⟨s, π, sLin, sLift, πLin, πId, decomp, _⟩ := p2af.splitting at K, V, U with fd, moduleV, sub
+  have qModule := SubmoduleOf.quotient_module at K, V, U with ringK, moduleV, sub
+  have uModule := SubmoduleOf.submodule_module at K, V, U with ringK, moduleV, sub
+  have qLin := SubmoduleOf.quotient_map_linear at K, V, U with ringK, moduleV, sub
+  have uSub := SubmoduleOf.subset at K, V, U with ringK, moduleV, sub
+  have basisU0 := basisU
+  obtain ⟨indepU, _⟩ := basisU0
+  obtain ⟨_, bUF, _⟩ := indepU
+  have basisQ0 := basisQ
+  obtain ⟨indepQ, _⟩ := basisQ0
+  obtain ⟨_, bQF, _⟩ := indepQ
+  rw submoduleModule.carrier_eq at bUF
+  have bUV : bU : m → Module.carrier(V)
+    apply FunctionBetween.codomain_of_values with bUF
+    intros i hi
+    exact uSub with bU(i), (FunctionBetween.apply_closed with bUF, hi)
+  have sF := LinearMap.function_of with sLin
+  have sbF := compose.function at s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V) with bQF, sF
+  obtain ⟨bF, _, _, b0, b1⟩ := p2aj.join at Module.carrier(V), m, r, bU, compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V)) with bUV, sbF
+  have finiteS := Finite.disjointSum with finiteM, finiteR
+  refine ⟨s, sLin, sLift, ?_⟩
+  have spans : SpansModule(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))))
+    unfold SpansModule
+    refine ⟨moduleV, bF, ?_⟩
+    have rangeEq := moduleSpan.range_family at K, V, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))) with ringK, moduleV, finiteS, bF
+    rw rangeEq
+    ext v
+    constructor
+    . intro hv
+      obtain ⟨vIn, _⟩ := familyCombinations.membership.forward with hv
+      exact vIn
+    . intro hv
+      have πF := LinearMap.function_of with πLin
+      have πv := FunctionBetween.apply_closed with πF, hv
+      obtain ⟨cUIn, eqU⟩ := basisCoordinates.selected at submoduleModule(V, K, U), K, m, bU, π(v) with basisU, finiteM, πv
+      have cUF := functionSpace.mem_iff.forward with cUIn
+      have qF := LinearMap.function_of with qLin
+      have qv := FunctionBetween.apply_closed with qF, hv
+      obtain ⟨cQIn, eqQ⟩ := basisCoordinates.selected at quotientModule(V, K, U), K, r, bQ, quotientModuleMap(V, U)(v) with basisQ, finiteR, qv
+      have cQF := functionSpace.mem_iff.forward with cQIn
+      have inU := submoduleModule.combination_eq at K, V, U, m, basisCoordinates(submoduleModule(V, K, U), K, m, bU, π(v)), bU with moduleV, sub, finiteM, cUF, bUF
+      have sComb := LinearMap.map_combination at K, quotientModule(V, K, U), V, s, r, basisCoordinates(quotientModule(V, K, U), K, r, bQ, quotientModuleMap(V, U)(v)), bQ with ringK, qModule, moduleV, sLin, finiteR, cQF, bQF
+      obtain ⟨cF, _, _, c0, c1⟩ := p2aj.join at Ring.carrier(K), m, r, basisCoordinates(submoduleModule(V, K, U), K, m, bU, π(v)), basisCoordinates(quotientModule(V, K, U), K, r, bQ, quotientModuleMap(V, U)(v)) with cUF, cQF
+      have split := p2aj.combination.split at K, V, m, r, p2ajJoin(Ring.carrier(K), m, r, basisCoordinates(submoduleModule(V, K, U), K, m, bU, π(v)), basisCoordinates(quotientModule(V, K, U), K, r, bQ, quotientModuleMap(V, U)(v))), p2ajJoin(Module.carrier(V), m, r, bU,
+        compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))) with ringK, moduleV, finiteM, finiteR, cF, bF
+      rw [c0, c1, b0, b1] at split
+      apply familyCombinations.membership.backward
+      refine ⟨hv, p2ajJoin(Ring.carrier(K), m, r, basisCoordinates(submoduleModule(V, K, U), K, m, bU, π(v)), basisCoordinates(quotientModule(V, K, U), K, r, bQ, quotientModuleMap(V, U)(v))), cF, ?_⟩
+      rw split
+      rw [← inU, ← sComb, ← eqU, ← eqQ]
+      have dv := decomp with v, hv
+      cc [dv]
+  have parts := Field.parts with field
+  obtain ⟨_, nontrivialParts, _⟩ := parts
+  obtain ⟨_, _, nontrivial⟩ := nontrivialParts
+  have rU := finrank.of_basis at K, submoduleModule(V, K, U), m, bU with comm, nontrivial, uModule, finiteM, basisU
+  have rQ := finrank.of_basis at K, quotientModule(V, K, U), r, bQ with comm, nontrivial, qModule, finiteR, basisQ
+  have total := SubmoduleOf.finrank_quotient at K, V, U with field, moduleV, fd, sub
+  have count := cardinality.disjointSum_count at m, r with finiteM, finiteR
+  have card : cardinality(m ⊎ r) = finrank(V, K)
+    rw [count, ← total, rU, rQ]
+    have nm := cardinality.nat at m with finiteM
+    have nr := cardinality.nat at r with finiteR
+    arith
+  exact SpansModule.basis_of_card at K, V, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))) with field, moduleV, fd, finiteS, spans, card
+
+-- A combination whose every term has a zero coefficient or a zero vector
+-- is zero.
+theorem p2aj.combination.zero (R M I c v : Set)
+  requires ring : Ring(R)
+  requires module : Module(M, R)
+  requires finite : Finite(I)
+  requires coefficients : c : I → R.carrier
+  requires vectors : v : I → M.carrier
+  requires vanishing : ∀ i ∈ I, c(i) = R.zero ∨ v(i) = M.zero
+  shows moduleCombination(M, R, I, c, v) = M.zero
+proof
+  have termsF := combinationTerms.function at M, R, I, c, v with module, coefficients, vectors
+  have zeroM := Module.zero_mem at R, M with ring, module
+  have zeroF := constantFunction.function at I, M.carrier, M.zero with zeroM
+  have agree : ∀ i ∈ I, combinationTerms(M, R, I, c, v)(i) = constantFunction(I, M.carrier, M.zero)(i)
+    intros i hi
+    have a1 := combinationTerms.value at M, R, I, c, v, i with module, coefficients, vectors, hi
+    have k := constantFunction.apply at I, M.carrier, i, M.zero with hi, zeroM
+    rw [a1, k]
+    have ci := FunctionBetween.apply_closed with coefficients, hi
+    have vi := FunctionBetween.apply_closed with vectors, hi
+    have alt := vanishing with i, hi
+    cases alt with cz | vz
+    . rw cz
+      exact zero_smul at R, M, v(i) with ring, module, vi
+    . rw vz
+      exact smul_zero at R, M, c(i) with ring, module, ci
+  have congr := moduleSum.congr at R, M, I, combinationTerms(M, R, I, c, v), constantFunction(I, M.carrier, M.zero) with ring, module, finite, termsF, zeroF, agree
+  have z := moduleSum.zero_terms at R, M, I with ring, module, finite
+  unfold moduleCombination
+  rw [congr, z]
+
+-- Section: The matrix in the adapted basis
+-- g on V, its restriction gU to the stable U and the map gQ it induces on
+-- V/U, with a section s of V → V/U.
+predicate P2ajSetting (K V U g gU gQ s : Set) :=
+  Field(K) ∧ FiniteDimensional(V, K) ∧ Module(V, K) ∧ SubmoduleOf(U, V, K) ∧
+  LinearMap(g, V, K, V) ∧
+  LinearMap(gU, submoduleModule(V, K, U), K, submoduleModule(V, K, U)) ∧
+  (∀ x ∈ U, gU(x) = g(x)) ∧
+  LinearMap(gQ, quotientModule(V, K, U), K, quotientModule(V, K, U)) ∧
+  (∀ x ∈ Module.carrier(V), gQ(quotientModuleMap(V, U)(x)) = quotientModuleMap(V, U)(g(x))) ∧
+  LinearMap(s, quotientModule(V, K, U), K, V) ∧
+  (∀ y ∈ Module.carrier(quotientModule(V, K, U)), quotientModuleMap(V, U)(s(y)) = y)
+
+-- The columns of g at the vectors bU(i): the coordinates of gU(bU(i)),
+-- and zero on the quotient part.
+theorem p2aj.adapted.column_left (K V U g gU gQ s m bU r bQ i : Set)
+  requires setting : P2ajSetting(K, V, U, g, gU, gQ, s)
+  requires finiteM : Finite(m)
+  requires finiteR : Finite(r)
+  requires basisU : ModuleBasis(submoduleModule(V, K, U), K, m, bU)
+  requires basisQ : ModuleBasis(quotientModule(V, K, U), K, r, bQ)
+  requires basis : ModuleBasis(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))))
+  requires hi : i ∈ m
+  shows basisCoordinates(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g(bU(i))) =
+    p2ajJoin(Ring.carrier(K), m, r,
+      basisCoordinates(submoduleModule(V, K, U), K, m, bU, gU(bU(i))),
+      constantFunction(r, Ring.carrier(K), Ring.zero(K)))
+proof
+  obtain ⟨field, fd, moduleV, sub, gLin, gULin, restrict, gQLin, quot, sLin, sLift⟩ := setting
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have uModule := SubmoduleOf.submodule_module at K, V, U with ringK, moduleV, sub
+  have uSub := SubmoduleOf.subset at K, V, U with ringK, moduleV, sub
+  have basisU0 := basisU
+  obtain ⟨indepU, _⟩ := basisU0
+  obtain ⟨_, bUF, _⟩ := indepU
+  have basisQ0 := basisQ
+  obtain ⟨indepQ, _⟩ := basisQ0
+  obtain ⟨_, bQF, _⟩ := indepQ
+  have bUFV := bUF
+  rw submoduleModule.carrier_eq at bUF
+  have bUV : bU : m → Module.carrier(V)
+    apply FunctionBetween.codomain_of_values with bUF
+    intros k hk
+    exact uSub with bU(k), (FunctionBetween.apply_closed with bUF, hk)
+  have sF := LinearMap.function_of with sLin
+  have sbF := compose.function at s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V) with bQF, sF
+  obtain ⟨bF, _, _, b0, b1⟩ := p2aj.join at Module.carrier(V), m, r, bU, compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V)) with bUV, sbF
+  have finiteS := Finite.disjointSum with finiteM, finiteR
+  have biU := FunctionBetween.apply_closed with bUF, hi
+  have guF := LinearMap.function_of with gULin
+  have biUM := FunctionBetween.apply_closed with bUFV, hi
+  have gubi := FunctionBetween.apply_closed with guF, biUM
+  obtain ⟨cAIn, eqA⟩ := basisCoordinates.selected at submoduleModule(V, K, U), K, m, bU, gU(bU(i)) with basisU, finiteM, gubi
+  have cAF := functionSpace.mem_iff.forward with cAIn
+  have inV := submoduleModule.combination_eq at K, V, U, m, basisCoordinates(submoduleModule(V, K, U), K, m, bU, gU(bU(i))), bU with moduleV, sub, finiteM, cAF, bUF
+  have zeroK := Ring.zero_mem at K with ringK
+  have zF := constantFunction.function at r, Ring.carrier(K), Ring.zero(K) with zeroK
+  obtain ⟨cF, _, _, c0, c1⟩ := p2aj.join at Ring.carrier(K), m, r, basisCoordinates(submoduleModule(V, K, U), K, m, bU, gU(bU(i))), constantFunction(r, Ring.carrier(K), Ring.zero(K)) with cAF, zF
+  have split := p2aj.combination.split at K, V, m, r, p2ajJoin(Ring.carrier(K), m, r, basisCoordinates(submoduleModule(V, K, U), K, m, bU, gU(bU(i))), constantFunction(r, Ring.carrier(K), Ring.zero(K))), p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))) with ringK, moduleV, finiteM, finiteR, cF, bF
+  rw [c0, c1, b0, b1] at split
+  have vanish : ∀ k ∈ r, constantFunction(r, Ring.carrier(K), Ring.zero(K))(k) = Ring.zero(K) ∨
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))(k) = Module.zero(V)
+    intros k hk
+    left
+    exact constantFunction.apply at r, Ring.carrier(K), k, Ring.zero(K) with hk, zeroK
+  have zc := p2aj.combination.zero at K, V, r, constantFunction(r, Ring.carrier(K), Ring.zero(K)), compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V)) with ringK, moduleV, finiteR, zF, sbF, vanish
+  rw zc at split
+  have combIn := moduleCombination.mem_of at K, V, m, basisCoordinates(submoduleModule(V, K, U), K, m, bU, gU(bU(i))), bU with ringK, moduleV, finiteM, cAF, bUV
+  have az := Module.add_zero at K, V, moduleCombination(V, K, m, basisCoordinates(submoduleModule(V, K, U), K, m, bU, gU(bU(i))), bU) with ringK, moduleV, combIn
+  rw az at split
+  have gi : g(bU(i)) = moduleCombination(V, K, m ⊎ r, p2ajJoin(Ring.carrier(K), m, r, basisCoordinates(submoduleModule(V, K, U), K, m, bU, gU(bU(i))), constantFunction(r, Ring.carrier(K), Ring.zero(K))), p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))))
+    rw split
+    rw [← inV, ← eqA]
+    have ri := restrict with bU(i), biU
+    cc [ri]
+  rw gi
+  exact basisCoordinates.of_combination at K, V, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), p2ajJoin(Ring.carrier(K), m, r, basisCoordinates(submoduleModule(V, K, U), K, m, bU, gU(bU(i))), constantFunction(r, Ring.carrier(K), Ring.zero(K))) with comm, moduleV, basis, finiteS, cF
+
+-- The columns of g at the lifts s(bQ(j)), read on the quotient part: the
+-- coordinates of gQ(bQ(j)).
+theorem p2aj.adapted.column_right (K V U g gU gQ s m bU r bQ j : Set)
+  requires setting : P2ajSetting(K, V, U, g, gU, gQ, s)
+  requires finiteM : Finite(m)
+  requires finiteR : Finite(r)
+  requires basisU : ModuleBasis(submoduleModule(V, K, U), K, m, bU)
+  requires basisQ : ModuleBasis(quotientModule(V, K, U), K, r, bQ)
+  requires basis : ModuleBasis(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))))
+  requires hj : j ∈ r
+  shows basisCoordinates(quotientModule(V, K, U), K, r, bQ, gQ(bQ(j))) =
+    compose(basisCoordinates(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g(s(bQ(j)))),
+      cldATagMap(r, 1), r, m ⊎ r, Ring.carrier(K))
+proof
+  obtain ⟨field, fd, moduleV, sub, gLin, gULin, restrict, gQLin, quot, sLin, sLift⟩ := setting
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have qModule := SubmoduleOf.quotient_module at K, V, U with ringK, moduleV, sub
+  have qLin := SubmoduleOf.quotient_map_linear at K, V, U with ringK, moduleV, sub
+  have kernel := SubmoduleOf.quotient_kernel at K, V, U with ringK, moduleV, sub
+  have uSub := SubmoduleOf.subset at K, V, U with ringK, moduleV, sub
+  have basisU0 := basisU
+  obtain ⟨indepU, _⟩ := basisU0
+  obtain ⟨_, bUF, _⟩ := indepU
+  have basisQ0 := basisQ
+  obtain ⟨indepQ, _⟩ := basisQ0
+  obtain ⟨_, bQF, _⟩ := indepQ
+  rw submoduleModule.carrier_eq at bUF
+  have bUV : bU : m → Module.carrier(V)
+    apply FunctionBetween.codomain_of_values with bUF
+    intros k hk
+    exact uSub with bU(k), (FunctionBetween.apply_closed with bUF, hk)
+  have sF := LinearMap.function_of with sLin
+  have gF := LinearMap.function_of with gLin
+  have qF := LinearMap.function_of with qLin
+  have sbF := compose.function at s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V) with bQF, sF
+  obtain ⟨bF, bAt0, bAt1, _, _⟩ := p2aj.join at Module.carrier(V), m, r, bU, compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V)) with bUV, sbF
+  have finiteS := Finite.disjointSum with finiteM, finiteR
+  obtain ⟨tag0, tag1⟩ := cldATagMap.into_sum at m, r
+  have bj := FunctionBetween.apply_closed with bQF, hj
+  have sbj := FunctionBetween.apply_closed with sF, bj
+  have gsbj := FunctionBetween.apply_closed with gF, sbj
+  obtain ⟨cIn, eqC⟩ := basisCoordinates.selected at V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g(s(bQ(j))) with basis, finiteS, gsbj
+  have cF := functionSpace.mem_iff.forward with cIn
+  have mapped := LinearMap.map_combination at K, V, quotientModule(V, K, U), quotientModuleMap(V, U), m ⊎ r, basisCoordinates(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g(s(bQ(j)))), p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))) with ringK, moduleV, qModule, qLin, finiteS, cF, bF
+  have qbF := compose.function at quotientModuleMap(V, U), p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, Module.carrier(V), Module.carrier(quotientModule(V, K, U)) with bF, qF
+  have split := p2aj.combination.split at K, quotientModule(V, K, U), m, r, basisCoordinates(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g(s(bQ(j)))), compose(quotientModuleMap(V, U), p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, Module.carrier(V), Module.carrier(quotientModule(V, K, U))) with ringK, qModule, finiteM, finiteR, cF, qbF
+  have c0F := compose.function at basisCoordinates(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g(s(bQ(j)))), cldATagMap(m, 0), m, m ⊎ r, Ring.carrier(K) with tag0, cF
+  have c1F := compose.function at basisCoordinates(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g(s(bQ(j)))), cldATagMap(r, 1), r, m ⊎ r, Ring.carrier(K) with tag1, cF
+  have v0F := compose.function at compose(quotientModuleMap(V, U), p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, Module.carrier(V), Module.carrier(quotientModule(V, K, U))), cldATagMap(m, 0), m, m ⊎ r, Module.carrier(quotientModule(V, K, U)) with tag0, qbF
+  have vanish : ∀ k ∈ m, compose(basisCoordinates(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g(s(bQ(j)))), cldATagMap(m, 0), m, m ⊎ r, Ring.carrier(K))(k) = Ring.zero(K) ∨
+      compose(compose(quotientModuleMap(V, U), p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, Module.carrier(V), Module.carrier(quotientModule(V, K, U))), cldATagMap(m, 0), m, m ⊎ r, Module.carrier(quotientModule(V, K, U)))(k) = Module.zero(quotientModule(V, K, U))
+    intros k hk
+    right
+    have tk := FunctionBetween.apply_closed with tag0, hk
+    have a1 := compose.apply at compose(quotientModuleMap(V, U), p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, Module.carrier(V), Module.carrier(quotientModule(V, K, U))), cldATagMap(m, 0), m, m ⊎ r, Module.carrier(quotientModule(V, K, U)), k with tag0, qbF, hk
+    have a2 := compose.apply at quotientModuleMap(V, U), p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, Module.carrier(V), Module.carrier(quotientModule(V, K, U)), cldATagMap(m, 0)(k) with bF, qF, tk
+    have tv := cldATagMap.value at m, 0, k with hk
+    have bk := bAt0 with k, hk
+    rw [a1, a2, tv, bk]
+    have bkU := FunctionBetween.apply_closed with bUF, hk
+    rw ← kernel at bkU
+    obtain ⟨_, z⟩ := linearKernel.membership.forward with bkU
+    exact z
+  have zc := p2aj.combination.zero at K, quotientModule(V, K, U), m, compose(basisCoordinates(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g(s(bQ(j)))), cldATagMap(m, 0), m, m ⊎ r, Ring.carrier(K)), compose(compose(quotientModuleMap(V, U), p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, Module.carrier(V), Module.carrier(quotientModule(V, K, U))), cldATagMap(m, 0), m, m ⊎ r, Module.carrier(quotientModule(V, K, U))) with ringK, qModule, finiteM, c0F, v0F, vanish
+  have v1F := compose.function at compose(quotientModuleMap(V, U), p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, Module.carrier(V), Module.carrier(quotientModule(V, K, U))), cldATagMap(r, 1), r, m ⊎ r, Module.carrier(quotientModule(V, K, U)) with tag1, qbF
+  have rightEq : compose(compose(quotientModuleMap(V, U), p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, Module.carrier(V), Module.carrier(quotientModule(V, K, U))), cldATagMap(r, 1), r, m ⊎ r, Module.carrier(quotientModule(V, K, U))) = bQ
+    apply FunctionBetween.ext with v1F, bQF
+    intros k hk
+    have tk := FunctionBetween.apply_closed with tag1, hk
+    have a1 := compose.apply at compose(quotientModuleMap(V, U), p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, Module.carrier(V), Module.carrier(quotientModule(V, K, U))), cldATagMap(r, 1), r, m ⊎ r, Module.carrier(quotientModule(V, K, U)), k with tag1, qbF, hk
+    have a2 := compose.apply at quotientModuleMap(V, U), p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, Module.carrier(V), Module.carrier(quotientModule(V, K, U)), cldATagMap(r, 1)(k) with bF, qF, tk
+    have tv := cldATagMap.value at r, 1, k with hk
+    have bk := bAt1 with k, hk
+    have a3 := compose.apply at s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V), k with bQF, sF, hk
+    have bkQ := FunctionBetween.apply_closed with bQF, hk
+    have lk := sLift with bQ(k), bkQ
+    rw [a1, a2, tv, bk, a3, lk]
+  rw [zc, rightEq] at split
+  have combIn := moduleCombination.mem_of at K, quotientModule(V, K, U), r, compose(basisCoordinates(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g(s(bQ(j)))), cldATagMap(r, 1), r, m ⊎ r, Ring.carrier(K)), bQ with ringK, qModule, finiteR, c1F, bQF
+  have za := Module.zero_add at K, quotientModule(V, K, U), moduleCombination(quotientModule(V, K, U), K, r, compose(basisCoordinates(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g(s(bQ(j)))), cldATagMap(r, 1), r, m ⊎ r, Ring.carrier(K)), bQ) with ringK, qModule, combIn
+  rw za at split
+  have lj := sLift with bQ(j), bj
+  have qj := quot with s(bQ(j)), sbj
+  have chain : gQ(bQ(j)) = moduleCombination(quotientModule(V, K, U), K, r, compose(basisCoordinates(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g(s(bQ(j)))), cldATagMap(r, 1), r, m ⊎ r, Ring.carrier(K)), bQ)
+    rw [← split, ← mapped, ← eqC, ← qj, lj]
+  rw chain
+  exact basisCoordinates.of_combination at K, quotientModule(V, K, U), r, bQ, compose(basisCoordinates(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g(s(bQ(j)))), cldATagMap(r, 1), r, m ⊎ r, Ring.carrier(K)) with comm, qModule, basisQ, finiteR, c1F
+
+-- The matrix of g in the adapted basis is block upper triangular, with
+-- the matrices of gU and gQ on the diagonal.
+theorem p2aj.adapted.blocks (K V U g gU gQ s m bU r bQ : Set)
+  requires setting : P2ajSetting(K, V, U, g, gU, gQ, s)
+  requires finiteM : Finite(m)
+  requires finiteR : Finite(r)
+  requires basisU : ModuleBasis(submoduleModule(V, K, U), K, m, bU)
+  requires basisQ : ModuleBasis(quotientModule(V, K, U), K, r, bQ)
+  requires basis : ModuleBasis(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))))
+  shows linearToMatrix(V, K, V, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g) =
+    fromBlocks(K, m, r, m, r, linearToMatrix(submoduleModule(V, K, U), K, submoduleModule(V, K, U), m, bU, m, bU, gU), submatrix(K, m, r, linearToMatrix(V, K, V, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g), cldATagMap(m, 0), cldATagMap(r, 1)), matZero(K, r, m), linearToMatrix(quotientModule(V, K, U), K, quotientModule(V, K, U), r, bQ, r, bQ, gQ))
+proof
+  have setting0 := setting
+  obtain ⟨field, fd, moduleV, sub, gLin, gULin, restrict, gQLin, quot, sLin, sLift⟩ := setting0
+  have comm := Field.to_comm_ring with field
+  have ringK := CommRing.to_ring with comm
+  have qModule := SubmoduleOf.quotient_module at K, V, U with ringK, moduleV, sub
+  have uModule := SubmoduleOf.submodule_module at K, V, U with ringK, moduleV, sub
+  have uSub := SubmoduleOf.subset at K, V, U with ringK, moduleV, sub
+  have basisU0 := basisU
+  obtain ⟨indepU, _⟩ := basisU0
+  obtain ⟨_, bUF, _⟩ := indepU
+  have basisQ0 := basisQ
+  obtain ⟨indepQ, _⟩ := basisQ0
+  obtain ⟨_, bQF, _⟩ := indepQ
+  have bUFM := bUF
+  rw submoduleModule.carrier_eq at bUF
+  have bUV : bU : m → Module.carrier(V)
+    apply FunctionBetween.codomain_of_values with bUF
+    intros k hk
+    exact uSub with bU(k), (FunctionBetween.apply_closed with bUF, hk)
+  have sF := LinearMap.function_of with sLin
+  have gF := LinearMap.function_of with gLin
+  have guF := LinearMap.function_of with gULin
+  have gqF := LinearMap.function_of with gQLin
+  have sbF := compose.function at s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V) with bQF, sF
+  obtain ⟨bF, bAt0, bAt1, _, _⟩ := p2aj.join at Module.carrier(V), m, r, bU, compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V)) with bUV, sbF
+  have finiteS := Finite.disjointSum with finiteM, finiteR
+  obtain ⟨tag0, tag1⟩ := cldATagMap.into_sum at m, r
+  have valuesG : ∀ y ∈ m ⊎ r, ∀ x ∈ m ⊎ r, basisCoordinates(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g(p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V)))(x)))(y) ∈ Ring.carrier(K)
+    intros y hy x hx
+    have bx := FunctionBetween.apply_closed with bF, hx
+    have gbx := FunctionBetween.apply_closed with gF, bx
+    obtain ⟨cIn, _⟩ := basisCoordinates.selected at V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g(p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V)))(x)) with basis, finiteS, gbx
+    have cF := functionSpace.mem_iff.forward with cIn
+    exact FunctionBetween.apply_closed with cF, hy
+  have valuesA : ∀ y ∈ m, ∀ x ∈ m, basisCoordinates(submoduleModule(V, K, U), K, m, bU, gU(bU(x)))(y) ∈ Ring.carrier(K)
+    intros y hy x hx
+    have bx := FunctionBetween.apply_closed with bUFM, hx
+    have gbx := FunctionBetween.apply_closed with guF, bx
+    obtain ⟨cIn, _⟩ := basisCoordinates.selected at submoduleModule(V, K, U), K, m, bU, gU(bU(x)) with basisU, finiteM, gbx
+    have cF := functionSpace.mem_iff.forward with cIn
+    exact FunctionBetween.apply_closed with cF, hy
+  have valuesD : ∀ y ∈ r, ∀ x ∈ r, basisCoordinates(quotientModule(V, K, U), K, r, bQ, gQ(bQ(x)))(y) ∈ Ring.carrier(K)
+    intros y hy x hx
+    have bx := FunctionBetween.apply_closed with bQF, hx
+    have gbx := FunctionBetween.apply_closed with gqF, bx
+    obtain ⟨cIn, _⟩ := basisCoordinates.selected at quotientModule(V, K, U), K, r, bQ, gQ(bQ(x)) with basisQ, finiteR, gbx
+    have cF := functionSpace.mem_iff.forward with cIn
+    exact FunctionBetween.apply_closed with cF, hy
+  have mgIn := linearToMatrix.mem at K, V, V, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g with comm, finiteS, finiteS, basis, basis, gLin
+  have aIn := linearToMatrix.mem at K, submoduleModule(V, K, U), submoduleModule(V, K, U), m, bU, m, bU, gU with comm, finiteM, finiteM, basisU, basisU, gULin
+  have dIn := linearToMatrix.mem at K, quotientModule(V, K, U), quotientModule(V, K, U), r, bQ, r, bQ, gQ with comm, finiteR, finiteR, basisQ, basisQ, gQLin
+  have bmIn := submatrix.mem_of at K, m ⊎ r, m ⊎ r, m, r, linearToMatrix(V, K, V, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g), cldATagMap(m, 0), cldATagMap(r, 1) with mgIn, tag0, tag1
+  have zIn := matZero.mem_of at K, r, m with comm
+  have fbIn := fromBlocks.mem at K, m, r, m, r, linearToMatrix(submoduleModule(V, K, U), K, submoduleModule(V, K, U), m, bU, m, bU, gU), submatrix(K, m, r, linearToMatrix(V, K, V, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g), cldATagMap(m, 0), cldATagMap(r, 1)), matZero(K, r, m), linearToMatrix(quotientModule(V, K, U), K, quotientModule(V, K, U), r, bQ, r, bQ, gQ) with comm, aIn, bmIn, zIn, dIn
+  obtain ⟨at11, at12, at21, at22⟩ := fromBlocks.at at K, m, r, m, r, linearToMatrix(submoduleModule(V, K, U), K, submoduleModule(V, K, U), m, bU, m, bU, gU), submatrix(K, m, r, linearToMatrix(V, K, V, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g), cldATagMap(m, 0), cldATagMap(r, 1)), matZero(K, r, m), linearToMatrix(quotientModule(V, K, U), K, quotientModule(V, K, U), r, bQ, r, bQ, gQ) with comm, aIn, bmIn, zIn, dIn
+  have zeroK := Ring.zero_mem at K with ringK
+  apply (matrixSpace.ext at K, m ⊎ r, m ⊎ r, linearToMatrix(V, K, V, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g), fromBlocks(K, m, r, m, r, linearToMatrix(submoduleModule(V, K, U), K, submoduleModule(V, K, U), m, bU, m, bU, gU), submatrix(K, m, r, linearToMatrix(V, K, V, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g), cldATagMap(m, 0), cldATagMap(r, 1)), matZero(K, r, m), linearToMatrix(quotientModule(V, K, U), K, quotientModule(V, K, U), r, bQ, r, bQ, gQ)) with comm, mgIn, fbIn).backward
+  intros y hy x hx
+  have e := linearToMatrix.graph_entry at V, K, V, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g, y, x with valuesG, hy, hx
+  rw e
+  have xs := (disjointSum.membership at x, m, r).forward with hx
+  have ys := (disjointSum.membership at y, m, r).forward with hy
+  cases xs with xl | xr
+  . obtain ⟨i, hi, xi⟩ := xl
+    have inlEq : inl(i) = (i, 0)
+      unfold inl
+      rfl
+    have bx : p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V)))(inl(i)) = bU(i)
+      rw inlEq
+      exact bAt0 with i, hi
+    have col := p2aj.adapted.column_left at K, V, U, g, gU, gQ, s, m, bU, r, bQ, i with setting, finiteM, finiteR, basisU, basisQ, basis, hi
+    have bi := FunctionBetween.apply_closed with bUFM, hi
+    have gbi := FunctionBetween.apply_closed with guF, bi
+    obtain ⟨cIn, _⟩ := basisCoordinates.selected at submoduleModule(V, K, U), K, m, bU, gU(bU(i)) with basisU, finiteM, gbi
+    have cF := functionSpace.mem_iff.forward with cIn
+    have zF := constantFunction.function at r, Ring.carrier(K), Ring.zero(K) with zeroK
+    obtain ⟨_, atL, atR, _, _⟩ := p2aj.join at Ring.carrier(K), m, r, basisCoordinates(submoduleModule(V, K, U), K, m, bU, gU(bU(i))), constantFunction(r, Ring.carrier(K), Ring.zero(K)) with cF, zF
+    rw xi
+    rw [bx, col]
+    cases ys with yl | yr
+    . obtain ⟨i2, hi2, yi⟩ := yl
+      rw yi
+      rw (at11 with i2, hi2, i, hi)
+      have inlEq2 : inl(i2) = (i2, 0)
+        unfold inl
+        rfl
+      rw inlEq2
+      rw (atL with i2, hi2)
+      have eA := linearToMatrix.graph_entry at submoduleModule(V, K, U), K, submoduleModule(V, K, U), m, bU, m, bU, gU, i2, i with valuesA, hi2, hi
+      rw eA
+    . obtain ⟨j2, hj2, yj⟩ := yr
+      rw yj
+      rw (at21 with j2, hj2, i, hi)
+      rw (matZero.at at K, r, m, j2, i with comm, hj2, hi)
+      have inrEq2 : inr(j2) = (j2, 1)
+        unfold inr
+        rfl
+      rw inrEq2
+      rw (atR with j2, hj2)
+      exact constantFunction.apply at r, Ring.carrier(K), j2, Ring.zero(K) with hj2, zeroK
+  . obtain ⟨j, hj, xj⟩ := xr
+    have inrEq : inr(j) = (j, 1)
+      unfold inr
+      rfl
+    rw xj
+    cases ys with yl | yr
+    . obtain ⟨i2, hi2, yi⟩ := yl
+      rw yi
+      rw (at12 with i2, hi2, j, hj)
+      rw (submatrix.at at K, m ⊎ r, m ⊎ r, m, r, linearToMatrix(V, K, V, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g), cldATagMap(m, 0), cldATagMap(r, 1), i2, j with mgIn, tag0, tag1, hi2, hj)
+      have t0v := cldATagMap.value at m, 0, i2 with hi2
+      have t1v := cldATagMap.value at r, 1, j with hj
+      have inlEq2 : inl(i2) = (i2, 0)
+        unfold inl
+        rfl
+      rw [t0v, t1v, ← inlEq2, ← inrEq]
+      have y2 := disjointSum.left at i2, m, r with hi2
+      have x2 := disjointSum.right at j, m, r with hj
+      have ge := linearToMatrix.graph_entry at V, K, V, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g, inl(i2), inr(j) with valuesG, y2, x2
+      cc [ge]
+    . obtain ⟨j2, hj2, yj⟩ := yr
+      rw yj
+      rw (at22 with j2, hj2, j, hj)
+      have eD := linearToMatrix.graph_entry at quotientModule(V, K, U), K, quotientModule(V, K, U), r, bQ, r, bQ, gQ, j2, j with valuesD, hj2, hj
+      rw eD
+      have col := p2aj.adapted.column_right at K, V, U, g, gU, gQ, s, m, bU, r, bQ, j with setting, finiteM, finiteR, basisU, basisQ, basis, hj
+      rw col
+      have bj := FunctionBetween.apply_closed with bQF, hj
+      have sbj := FunctionBetween.apply_closed with sF, bj
+      have gsbj := FunctionBetween.apply_closed with gF, sbj
+      obtain ⟨cIn, _⟩ := basisCoordinates.selected at V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g(s(bQ(j))) with basis, finiteS, gsbj
+      have cF := functionSpace.mem_iff.forward with cIn
+      rw (compose.apply at basisCoordinates(V, K, m ⊎ r, p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V))), g(s(bQ(j)))), cldATagMap(r, 1), r, m ⊎ r, Ring.carrier(K), j2 with tag1, cF, hj2)
+      rw (cldATagMap.value at r, 1, j2 with hj2)
+      have bx : p2ajJoin(Module.carrier(V), m, r, bU,
+      compose(s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V)))(inr(j)) = s(bQ(j))
+        rw inrEq
+        rw (bAt1 with j, hj)
+        exact compose.apply at s, bQ, r, Module.carrier(quotientModule(V, K, U)), Module.carrier(V), j with bQF, sF, hj
+      have inrEq2 : inr(j2) = (j2, 1)
+        unfold inr
+        rfl
+      rw [bx, inrEq2]

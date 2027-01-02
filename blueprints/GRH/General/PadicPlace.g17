@@ -1,0 +1,261 @@
+-- The p-adic places of ℂ: ring homomorphisms ι : ℂ → ℂ_p, for ℂ_p the
+-- completion of an algebraic closure Ω of ℚ_p; the absolute value
+-- z ↦ ‖ι(z)‖ they induce, the valuation ring O_ι = {‖ι(z)‖ ≤ 1} and the
+-- place ι ∘ conj.
+-- Source: grh-compact/src/Lib/General/Algebra/AdicRingHomExt.lean
+-- (PadicPlace, ιₚ), with Lib/Adelic/CuspForms/ClassReps.lean (embValRing)
+-- and Mathlib's ℂ_[p] (PadicComplex), valRingCp.
+-- Encoding. The source's place is an instance PadicPlace p holding
+-- ιₚ : ℂ →+* ℂ_[p], for the one ℂ_[p] Mathlib builds from its algebraic
+-- closure of ℚ_p by choice. Here ℂ_p is cpField(p, Ω) for an algebraic
+-- closure Ω given as a parameter (GRH.Padic.Cp), so a place is the pair
+-- ι = (Ω, ι₀) of the closure and the homomorphism ι₀ : ℂ → cpField(p, Ω).
+-- So that the places form a set (the gauges of GRH.Adelic.CuspForms are
+-- functions of the place), Ω and ι₀ are taken in the stage V(ω·2) of the
+-- test rings (GRH.Category.Basic, testStage), where Lean's ℂ_[p] lives as
+-- a `Type 0`; every algebraic closure of ℚ_p and every homomorphism into
+-- its ℂ_p has a copy there (padicPlaces.of_closure), so the statements
+-- that quantify over the places mean what they mean for all of them.
+-- Part of the GRH blueprint (layer 4, Lib/General/Algebra, stage S1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.PadicPlace
+import GRH.General.ComplexTranscendence
+import GRH.Category.Basic
+import GRH.General.ClosureTransport
+
+section PadicPlace
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Places
+-- AdicRingHomExt.lean, PadicPlace p: the pairs ι = (Ω, ι₀) of an algebraic
+-- closure Ω of ℚ_p and a ring homomorphism ι₀ : ℂ → ℂ_p = cpField(p, Ω),
+-- both in the stage of the test rings.
+def padicPlaces (p : Set) : Set :=
+  { ι ∈ testStage × testStage | PadicAlgebraicClosure(p, fst(ι)) ∧
+    RingHom(snd(ι), complexRing, cpField(p, fst(ι))) }
+
+-- The parts of a place ι = (Ω, ι₀): the closure Ω, ℂ_p with its norm and
+-- its integers O_C (the source's ℂ_[p], ‖·‖ and valRingCp p), and the
+-- homomorphism ιₚ = ι₀.
+def placeClosure (ι : Set) : Set := fst(ι)
+def placeHom (ι : Set) : Set := snd(ι)
+def placeCp (p ι : Set) : Set := cpField(p, placeClosure(ι))
+def placeCpNorm (p ι : Set) : Set := cpNorm(p, placeClosure(ι))
+def placeCpIntegers (p ι : Set) : Set := cpIntegers(p, placeClosure(ι))
+
+-- ‖ιₚ(z)‖, the norm of ℂ_p at the image of z.
+def padicPlaceNorm (p ι z : Set) : Set := placeCpNorm(p, ι)(placeHom(ι)(z))
+
+-- ClassReps.lean, embValRing: the valuation ring O_ι ⊂ ℂ of the complex
+-- numbers z with ‖ιₚ(z)‖ ≤ 1.
+def embValRing (p ι : Set) : Set :=
+  { z ∈ complexCarrier | RealLe(padicPlaceNorm(p, ι, z), realOne) }
+
+-- The place ιₚ ∘ conj (ιₚ.comp (starRingEnd ℂ) in the source).
+def conjPlaceHom (ι : Set) : Set :=
+  { (z, placeHom(ι)(complexConj(z))) | z ∈ complexCarrier }
+
+def conjPlace (ι : Set) : Set := (placeClosure(ι), conjPlaceHom(ι))
+
+-- Section: Facts
+-- The parts of a place.
+theorem padicPlaces.parts (p ι : Set)
+  requires place : ι ∈ padicPlaces(p)
+  shows PadicAlgebraicClosure(p, placeClosure(ι)) ∧
+    RingHom(placeHom(ι), complexRing, placeCp(p, ι))
+proof
+  obtain ⟨pair, closure, hom⟩ := place
+  unfold placeCp
+  unfold placeClosure
+  unfold placeHom
+  exact ⟨closure, hom⟩
+
+-- Every p-adic place of ℂ, for any algebraic closure Ω of ℚ_p, induces the
+-- absolute value of a place in padicPlaces(p): carry Ω along its injection
+-- into ℚ_p[X] × ℕ to a copy Ω′ in the stage of the test rings
+-- (tkL1au.padicClosure.stage_copy, GRH.General.ClosureTransport) and
+-- compose with the isometric map of the completions ℂ_p(Ω) → ℂ_p(Ω′)
+-- (tkL1au.place.of_algebra_hom, GRH.General.CpTransport).
+theorem padicPlaces.of_closure (p Ω h : Set)
+  requires closure : PadicAlgebraicClosure(p, Ω)
+  requires hom : RingHom(h, complexRing, cpField(p, Ω))
+  shows ∃ ι ∈ padicPlaces(p), ∀ z ∈ complexCarrier,
+    padicPlaceNorm(p, ι, z) = cpNorm(p, Ω)(h(z))
+proof
+  have cl := closure
+  obtain ⟨prime, _, _⟩ := cl
+  have pNat := Prime.natural at p with prime
+  obtain ⟨E2, E2S, closure2, carrierS, f, fHom⟩ := tkL1au.padicClosure.stage_copy at p, Ω with closure
+  obtain ⟨h2, h2Hom, h2Norm⟩ := tkL1au.place.of_algebra_hom at p, Ω, E2, f, h with closure, closure2, fHom, hom
+  have h0 := h2Hom
+  obtain ⟨_, _, h2F, _⟩ := h0
+  obtain ⟨_, cpc0⟩ := tkL1au.stage.completion_carrier at Algebra.ring(E2), padicAlgClNorm(p, E2) with carrierS
+  have cpc : Ring.carrier(cpField(p, E2)) ∈ testStage
+    unfold cpField
+    simp [normCompletion, Ring.mk.carrier]
+  have cc : Ring.carrier(complexRing) ∈ testStage
+    rw complexRing.carrierOf
+    exact tkL1au.stage.complex
+  have prod := testStage.product with cc, cpc
+  have h2S := testStage.member_subset with prod, (FunctionBetween.relation with h2F)
+  have pairIn := product.pair with E2S, h2S
+  refine ⟨(E2, h2), ?_, ?_⟩
+  . apply padicPlaces.membership.backward
+    refine ⟨pairIn, ?_, ?_⟩
+    . rw fst.pair
+      exact closure2
+    . rw [fst.pair, snd.pair]
+      exact h2Hom
+  . intros z zIn
+    unfold padicPlaceNorm
+    unfold placeCpNorm
+    unfold placeClosure
+    unfold placeHom
+    rw [fst.pair, snd.pair]
+    exact h2Norm with z, zIn
+
+-- p-adic places exist (ℂ and ℂ_p are algebraically closed of
+-- characteristic 0 and of the same transcendence degree; the source's
+-- instance PadicPlace p is chosen this way).
+-- Mathlib's IsAlgClosed.ringEquivOfCardinalEqOfCharEq: ℂ and ℂ_p are
+-- algebraically closed fields of characteristic 0 and cardinality 2^ℵ₀,
+-- hence isomorphic; in particular some ring homomorphism ℂ → ℂ_p exists.
+-- Here: an embedding ℂ → Ω (tkL1av.closure.ringHom_complex,
+-- GRH.General.ComplexTranscendence) followed by the inclusion Ω → ℂ_p.
+theorem cpField.exists_ringHom_complex (p : Nat, Ω : Set)
+  requires closure : PadicAlgebraicClosure(p, Ω)
+  shows ∃ h, RingHom(h, complexRing, cpField(p, Ω))
+proof
+  obtain ⟨h, hom⟩ := tkL1av.closure.ringHom_complex at p, Ω with closure
+  obtain ⟨inc, _⟩ := cpOfAlgCl.isometry at p, Ω with closure
+  have cr := complexRing.comm_ring
+  have comp := RingHom.comp at h, cpOfAlgCl(p, Ω), complexRing, Algebra.ring(Ω), cpField(p, Ω) with cr, hom, inc
+  exact ⟨compose(cpOfAlgCl(p, Ω), h, Ring.carrier(complexRing), Ring.carrier(Algebra.ring(Ω)), Ring.carrier(cpField(p, Ω))), comp⟩
+
+theorem padicPlaces.nonempty (p : Nat)
+  requires prime : Prime(p)
+  shows ∃ ι, ι ∈ padicPlaces(p)
+proof
+  obtain ⟨Ω, closure⟩ := PadicAlgebraicClosure.exists at p with prime
+  obtain ⟨h, hom⟩ := cpField.exists_ringHom_complex at p, Ω with closure
+  obtain ⟨ι, ιIn, _⟩ := padicPlaces.of_closure at p, Ω, h with closure, hom
+  exact ⟨ι, ιIn⟩
+
+-- ιₚ ∘ conj is a p-adic place.
+theorem conjPlace.place (p ι : Set)
+  requires place : ι ∈ padicPlaces(p)
+  shows conjPlace(ι) ∈ padicPlaces(p)
+proof
+  have pl := place
+  obtain ⟨pairIn, closure, hom⟩ := pl
+  obtain ⟨_, a, aIn, b, bIn, shape⟩ := product.membership.forward with pairIn
+  have fa : fst(ι) = a
+    rw shape
+    exact fst.pair at a, b
+  have sb : snd(ι) = b
+    rw shape
+    exact snd.pair at a, b
+  have cr := complexRing.comm_ring
+  have rr := CommRing.to_ring with cr
+  have ch : RingHom(complexConj, complexRing, complexRing)
+    unfold RingHom
+    rw [complexRing.carrierOf, complexRing.addOf, complexRing.zeroOf, complexRing.negOf, complexRing.mulOf, complexRing.oneOf]
+    refine ⟨rr, rr, complexConj.function, complexConj.zero, complexConj.one, ?_, ?_, ?_⟩
+    . intros x hx
+      have hx2 : x ∈ complexCarrier by rw ← complexRing.carrierOf; exact hx
+      exact complexConj.neg with hx2
+    . intros x hx y hy
+      have hx2 : x ∈ complexCarrier by rw ← complexRing.carrierOf; exact hx
+      have hy2 : y ∈ complexCarrier by rw ← complexRing.carrierOf; exact hy
+      exact complexConj.add with hx2, hy2
+    . intros x hx y hy
+      have hx2 : x ∈ complexCarrier by rw ← complexRing.carrierOf; exact hx
+      have hy2 : y ∈ complexCarrier by rw ← complexRing.carrierOf; exact hy
+      exact complexConj.mul with hx2, hy2
+  have comp := RingHom.comp at complexConj, snd(ι), complexRing, complexRing, cpField(p, fst(ι)) with cr, ch, hom
+  rw complexRing.carrierOf at comp
+  have hom0 := hom
+  obtain ⟨_, _, hF, _⟩ := hom0
+  rw complexRing.carrierOf at hF
+  have eq : conjPlaceHom(ι) = compose(snd(ι), complexConj, complexCarrier, complexCarrier, Ring.carrier(cpField(p, fst(ι))))
+    ext q
+    constructor
+    . intro hq
+      unfold conjPlaceHom at hq
+      obtain ⟨z, zIn, qEq⟩ := hq
+      unfold placeHom at qEq
+      have cz := FunctionBetween.apply_closed with complexConj.function, zIn
+      have hz := FunctionBetween.apply_closed with hF, cz
+      have r1 := FunctionBetween.relates_apply with complexConj.function, zIn
+      have r2 := FunctionBetween.relates_apply with hF, cz
+      have rc := compose.relates at snd(ι), complexConj, complexCarrier, complexCarrier, Ring.carrier(cpField(p, fst(ι))), z, complexConj(z), snd(ι)(complexConj(z)) with zIn, cz, hz, r1, r2
+      unfold relates at rc
+      rw ← qEq
+      exact rc
+    . intro hq
+      obtain ⟨_, x, xIn, y, yIn, qEq, w, wIn, r1, r2⟩ := compose.membership.forward with hq
+      have e1 := FunctionBetween.apply_value with complexConj.function, xIn, r1
+      have e2 := FunctionBetween.apply_value with hF, wIn, r2
+      unfold conjPlaceHom
+      unfold placeHom
+      refine ⟨x, xIn, ?_⟩
+      rw [qEq, e1, e2]
+  have stage : conjPlaceHom(ι) ∈ testStage
+    have u1 := testStage.union with bIn
+    have u2 := testStage.union with u1
+    have pr := testStage.product with u2, u2
+    apply testStage.member_subset at ⋃(⋃(b)) × ⋃(⋃(b)), conjPlaceHom(ι) with pr
+    intros q hq
+    unfold conjPlaceHom at hq
+    obtain ⟨z, zIn, qEq⟩ := hq
+    unfold placeHom at qEq
+    have cz := FunctionBetween.apply_closed with complexConj.function, zIn
+    have r1 := FunctionBetween.relates_apply with hF, zIn
+    have r2 := FunctionBetween.relates_apply with hF, cz
+    unfold relates at r1
+    unfold relates at r2
+    rw sb at r1
+    rw sb at r2
+    rw sb at qEq
+    have zU : z ∈ ⋃(⋃(b))
+      apply set.union.backward
+      have fu := orderedPair.first_in_union at z, b(z)
+      obtain ⟨B, BIn, zB⟩ := set.union.forward with fu
+      refine ⟨B, ?_, zB⟩
+      apply set.union.backward
+      exact ⟨(z, b(z)), r1, BIn⟩
+    have yU : b(complexConj(z)) ∈ ⋃(⋃(b))
+      apply set.union.backward
+      have fu := orderedPair.second_in_union at complexConj(z), b(complexConj(z))
+      obtain ⟨B, BIn, zB⟩ := set.union.forward with fu
+      refine ⟨B, ?_, zB⟩
+      apply set.union.backward
+      exact ⟨(complexConj(z), b(complexConj(z))), r2, BIn⟩
+    rw ← qEq
+    exact product.pair with zU, yU
+  have aS : fst(ι) ∈ testStage
+    rw fa
+    exact aIn
+  have fc : fst(conjPlace(ι)) = fst(ι)
+    unfold conjPlace
+    unfold placeClosure
+    exact fst.pair at fst(ι), conjPlaceHom(ι)
+  have sc : snd(conjPlace(ι)) = conjPlaceHom(ι)
+    unfold conjPlace
+    unfold placeClosure
+    exact snd.pair at fst(ι), conjPlaceHom(ι)
+  have cIn : conjPlace(ι) ∈ testStage × testStage
+    unfold conjPlace
+    unfold placeClosure
+    exact product.pair with aS, stage
+  unfold padicPlaces
+  refine ⟨cIn, ?_, ?_⟩
+  . rw fc
+    exact closure
+  . rw [fc, sc, eq]
+    exact comp
+
+end PadicPlace

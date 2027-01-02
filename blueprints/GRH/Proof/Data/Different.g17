@@ -1,0 +1,481 @@
+-- The fixed parameters of the proof: a positive multiple N₀ of 18480 and
+-- a prime d ≡ N₀/2 − 1 mod N₀; N₁ = 3^c 2^s N₀; the infinite places of
+-- E = K(ζ_{N₁}), K = ℚ(√−d), as the units modulo N₁; the classes of a
+-- place modulo the divisors of N₁; the root discriminant of E and the
+-- period Ω.
+-- Source: grh-compact/src/New/Data/Different.lean. "Parameters N₀, d;
+-- fields K, E; infinite places as a group; CM type. Dictionary between
+-- places, Galois elements and residue classes; counts of all infinite
+-- places of E and of those congruent to 1 modulo N₀. [...] Different of
+-- K(ζ) over K and ℚ, monogenicity, imaginary generator, its size."
+-- Set-up for this proof: records of the data and parameters of this
+-- proof, names for its objects; dictionaries between two encodings of
+-- the same objects.
+-- Encoding. The source's places Φ = InfinitePlace E form a group through
+-- Gal(E/K) ≅ (ℤ/N₁)ˣ (`Parameters.placeMulEquiv`); this port writes a
+-- place as its residue a, 0 ≤ a < N₁, gcd(a, N₁) = 1, under that
+-- dictionary, so the group law is multiplication modulo N₁ and
+-- `placeClass` is reduction modulo a divisor of N₁.
+-- Part of the GRH blueprint (layer 5, the argument).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Proof.Data.Different
+import GRH.Proof.Endgame.PrimeError
+import GRH.Proof.Forward.Jets
+import GRH.Weil.QuadCycloWeil
+
+-- Different.lean, Parameters: N₀ a positive multiple of 18480 and d a
+-- prime with N₀ ∣ 2(d + 1) and N₀ ∤ d + 1, that is d ≡ N₀/2 − 1 mod N₀.
+structure Parameters
+  | N0 d : ℕ
+  where
+    dvd_N₀ : 18480 ∣ N0
+    d_prime : Prime(d)
+    d_congr : N0 ∣ 2 * (d + 1) ∧ ¬(N0 ∣ d + 1)
+
+-- ⌊log₃ s⌋ (Mathlib's Nat.log 3 s, 0 for s = 0): the least k with
+-- s < 3^(k+1).
+def log3Candidates (s : Nat) : Set := { k ∈ ℕ | s < 3 ^ (k + 1) }
+def natLog3 (s : Nat) : Nat := leastNatural(log3Candidates(s))
+proof
+  have naturals : log3Candidates(s) ⊆ ℕ
+    intros k member
+    unfold log3Candidates at member
+    exact member.left
+  unfold natLog3
+  exact leastNatural.natural_of_subset with naturals
+
+-- Different.lean, towerDeg: 3^c 2^s with c = ⌊log₃ s⌋ + 5.
+def towerDeg (s : Nat) : Nat := 3 ^ (natLog3(s) + 5) * 2 ^ s
+proof
+  unfold towerDeg
+  typecheck
+
+-- Different.lean, Parameters.N₁: N₁ = 3^c 2^s N₀.
+def levelN1 (P : Parameters, s : Nat) : Nat := mul(Parameters.N0(P), towerDeg(s))
+proof
+  unfold levelN1
+  have params : Parameters(P) by assumption
+  have copy := params
+  unfold Parameters at copy
+  obtain ⟨_, n0Nat, _⟩ := copy
+  have tower := towerDeg.type at s
+  typecheck
+
+-- Different.lean, Parameters.Mω: M_ω = (N₀ d)^(s+6).
+def levelMomega (P : Parameters, s : Nat) : Nat :=
+  pow(mul(Parameters.N0(P), Parameters.d(P)), s + 6)
+proof
+  unfold levelMomega
+  have params : Parameters(P) by assumption
+  have copy := params
+  unfold Parameters at copy
+  obtain ⟨_, n0Nat, dNat, _⟩ := copy
+  typecheck
+
+-- The units modulo N, as their residues 0 ≤ a < N.
+def unitResidues (N : Nat) : Set := { k ∈ ℕ | k < N ∧ gcd(k, N) = 1 }
+
+-- Different.lean, Parameters.Φ: the infinite places of E = K(ζ_{N₁}),
+-- through the dictionary `placeMulEquiv` with (ℤ/N₁)ˣ.
+def places (P : Parameters, s : Nat) : Set := unitResidues(levelN1(P, s))
+
+-- The product of two places (the group law of Φ), and the quotient τ/σ is
+-- not needed: the conditions on places below are stated without inverses.
+def placeMul (P : Parameters, s σ τ : Nat) : Set :=
+  (σ * τ) % levelN1(P, s)
+
+-- Different.lean, Parameters.placeOfInt at −ν for a natural ν: the place
+-- of the class of −ν modulo N₁ if ν is prime to N₁, and the identity
+-- place 1 otherwise.
+def placeOfNegNat (P : Parameters, s ν : Nat) : Set :=
+  ⋃({ σ ∈ ℕ |
+    (gcd(ν, levelN1(P, s)) = 1 ∧
+      σ = (levelN1(P, s) - ν % levelN1(P, s)) % levelN1(P, s)) ∨
+    (¬(gcd(ν, levelN1(P, s)) = 1) ∧ σ = 1) })
+
+section Different
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- The terms log p/(p − 1) over the primes p dividing N, indexed by
+-- j = 0, 1, …, N (0 off the primes dividing N).
+def rootDiscLogValue (N j : Nat) : Set :=
+  ⋃({ w ∈ ℝ |
+    ((Prime(j) ∧ j ∣ N) ∧ w = R[realLog(realNat(j)) / realNat(j - 1)]) ∨
+    (¬(Prime(j) ∧ j ∣ N) ∧ w = realZero) })
+def rootDiscLogTerms (N : Nat) : Set :=
+  { (j, rootDiscLogValue(N, j)) | j ∈ ℕ }
+
+-- FORWARD (formula). Different.lean's rootDiscr (P.E s), the root
+-- discriminant |disc E|^(1/[E:ℚ]) of E = K(ζ_{N₁}). Its value
+-- √d · N₁ · ∏_{p ∣ N₁} p^(−1/(p−1)) (K and ℚ(ζ_{N₁}) have coprime
+-- discriminants −d and that of ℚ(ζ_{N₁})) is written here; layer 4
+-- defines rootDiscr from the discriminant (GRH.NumberField.Discriminant)
+-- and proves this formula, after which the name keeps its value.
+def rootDiscE (P : Parameters, s : Nat) : Set :=
+  R[realSqrt(realNat(Parameters.d(P))) * realNat(levelN1(P, s)) *
+    realExp(-realPartialSum(rootDiscLogTerms(levelN1(P, s)),
+      succ(levelN1(P, s))))]
+
+-- Different.lean, bigOmega: Ω = exp(γ − Re L′/L(1, χ_K)) · 2π/rd_E.
+def bigOmega (P : Parameters, s : Nat) : Set :=
+  R[realExp(chowlaSelbergConst(Parameters.d(P))) *
+    (2 * realPi / rootDiscE(P, s))]
+
+-- e^(2πik/N), the primitive N-th roots of unity being those with
+-- k a unit modulo N.
+def rootOfUnity (N k : Nat) : Set :=
+  complexExp(ℂ[complexImaginaryUnit *
+    complexOfReal(R[2 * realPi * realNat(k) / realNat(N)])])
+
+-- log |ζ_k − ζ_j| over the primitive roots ζ_j ≠ ζ_k.
+def cycloDerivLogTerms (N k : Nat) : Set :=
+  { (j, realLog(complexAbs(ℂ[rootOfUnity(N, k) - rootOfUnity(N, j)]))) |
+    j ∈ unitResidues(N) ∖ {k} }
+
+-- |log ‖Φ_N′(ζ_k)‖| = |Σ_{j ≠ k} log |ζ_k − ζ_j||, as Φ_N(X) is the
+-- product of X − ζ_j over the primitive N-th roots ζ_j.
+def cycloDerivLogAbs (N : Nat) : Set :=
+  { (k, abs(realFiniteSum(cycloDerivLogTerms(N, k),
+      unitResidues(N) ∖ {k}))) | k ∈ unitResidues(N) }
+
+-- Σ_ξ |log ‖Φ_{N}′(ξ)‖| over the primitive N-th roots of unity ξ (in
+-- AdmissibleData.lean, Parameters.c).
+def cycloDerivLogSum (N : Nat) : Set :=
+  realFiniteSum(cycloDerivLogAbs(N), unitResidues(N))
+
+-- AdmissibleData.lean, Parameters.c: C + 2d + 6 + N₀ +
+-- |chowlaSelbergConst d| + Σ_ξ |log |P₀′(ξ)||. The source chooses C from
+-- Parameters.exists_isJetConjugate_generator; here C is a field of the
+-- data (`Data.jetConst`), any C with that property.
+def paramC (P : Parameters, C : Set) : Set :=
+  R[realNat(C) + realNat(add(mul(2, Parameters.d(P)), 6)) +
+    (realNat(Parameters.N0(P)) + abs(chowlaSelbergConst(Parameters.d(P))) +
+      cycloDerivLogSum(Parameters.N0(P)))]
+
+end Different
+
+section WeilDataOfE
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+
+-- Section: The field E and its Weil data
+-- Different.lean, E := CyclotomicField N₁ K with its CM type (the
+-- embeddings lift ∘ g, g ∈ Gal(E/K), for a K-embedding lift : E → ℂ), and
+-- WeilDataOfE.lean, Parameters.instWeilDataE (ȷ = −1/√−d, α =
+-- Parameters.α): the data of the standard spaces of
+-- exists_isJetConjugate_generator. Here E is realized inside ℂ as
+-- ℚ(i√d, ζ), ζ = e^{2πi/N₁}, with K = ℚ(i√d) (so lift is the inclusion,
+-- and ζ is lift of the source's ζ for a suitable lift); the CM type is the
+-- set of embeddings of E fixing i√d.
+def zetaN1 (P : Parameters, s : Nat) : Set := rootOfUnity(levelN1(P, s), 1)
+
+def generatorsE (P : Parameters, s : Nat) : Set :=
+  {sqrtNegD(Parameters.d(P)), zetaN1(P, s)}
+
+def carrierE (P : Parameters, s : Nat) : Set :=
+  fieldAdjoin(rationalAlgebra(complexRing), generatorsE(P, s))
+
+def fieldE (P : Parameters, s : Nat) : Set := subringRing(complexRing, carrierE(P, s))
+
+-- Different.lean, instance CMType (P.E s): the embeddings σ of E with
+-- σ(i√d) = i√d, σ(ζ) = ζ^a for a ∈ (ℤ/N₁)ˣ (the place a of the dictionary).
+def placeEmbeddingE (P : Parameters, s a : Nat) : Set :=
+  ⋃({ σ ∈ complexEmbeddings(fieldE(P, s)) |
+    σ(sqrtNegD(Parameters.d(P))) = sqrtNegD(Parameters.d(P)) ∧
+    σ(zetaN1(P, s)) = rootOfUnity(levelN1(P, s), a) })
+
+def cmTypeE (P : Parameters, s : Nat) : Set :=
+  { placeEmbeddingE(P, s, a) | a ∈ places(P, s) }
+
+-- WeilDataOfE.lean, instWeilDataE: ȷ = −1/√−d = i/√d (quadCycloJ of
+-- GRH.Weil.QuadCycloWeil).
+def jE (P : Parameters, s : Nat) : Set := quadCycloJ(Parameters.d(P))
+
+-- Different.lean, c₀InE = (1 + √−d)/2, and relDifferentGen = Φ_{N₁}′(ζ) =
+-- Π_{k ∈ (ℤ/N₁)ˣ, k ≠ 1} (ζ − ζ^k), the generator of the different of E/K
+-- (quadCycloC0 and quadCycloDiffGen of GRH.Weil.QuadCycloWeil).
+def c0E (P : Parameters, s : Nat) : Set := quadCycloC0(Parameters.d(P))
+
+def relDifferentGenE (P : Parameters, s : Nat) : Set := quadCycloDiffGen(levelN1(P, s))
+
+-- WeilDataOfE.lean, Parameters.α: the finite idele with component
+-- 1/Φ_{N₁}′(ζ) at the places w ∋ c₀ and 1 at the others (quadCycloAlpha of
+-- GRH.Weil.QuadCycloWeil, on ℚ(√−d, ζ_{N₁}) = E).
+def alphaE (P : Parameters, s : Nat) : Set := quadCycloAlpha(Parameters.d(P), levelN1(P, s))
+
+def weilDataE (P : Parameters, s : Nat) : Set :=
+  WeilDatum.mk(fieldE(P, s), cmTypeE(P, s), jE(P, s), alphaE(P, s))
+
+-- The Weil data of E are those of ℚ(√−d, ζ_{N₁}) (GRH.Weil.QuadCycloWeil).
+theorem tkC2.weilDataE_eq (P : Set, s : Nat)
+  requires parameters : Parameters(P)
+  shows weilDataE(P, s) = quadCycloWeil(Parameters.d(P), levelN1(P, s))
+proof
+  have copy := parameters
+  unfold Parameters at copy
+  obtain ⟨_, n0Nat, dNat, _⟩ := copy
+  have n1Nat : levelN1(P, s) ∈ ℕ by typecheck
+  have zetaSame : zetaN1(P, s) = quadCycloRoot(levelN1(P, s), 1)
+    unfold zetaN1
+    unfold rootOfUnity
+    unfold quadCycloRoot
+    rfl
+  have fieldSame : fieldE(P, s) = quadCycloField(Parameters.d(P), levelN1(P, s))
+    unfold fieldE
+    unfold carrierE
+    unfold generatorsE
+    unfold quadCycloField
+    unfold quadCycloCarrier
+    rw zetaSame
+  have embSame : ∀ a ∈ ℕ, placeEmbeddingE(P, s, a) =
+      quadCycloEmbedding(Parameters.d(P), levelN1(P, s), a)
+    intros a aNat
+    have rootSame : rootOfUnity(levelN1(P, s), a) = quadCycloRoot(levelN1(P, s), a)
+      unfold rootOfUnity
+      unfold quadCycloRoot
+      rfl
+    have inner : placeEmbeddingE.family(P, s, a) =
+        quadCycloEmbeddings(Parameters.d(P), levelN1(P, s), a)
+      ext τ
+      unfold quadCycloEmbeddings
+      unfold placeEmbeddingE.family
+      rw [fieldSame, zetaSame, rootSame]
+    unfold placeEmbeddingE
+    unfold quadCycloEmbedding
+    rw inner
+  have typeSame : cmTypeE(P, s) = quadCycloCMType(Parameters.d(P), levelN1(P, s))
+    ext τ
+    constructor
+    . intro member
+      obtain ⟨a, ha, τEq⟩ := cmTypeE.membership.forward with member
+      have haCopy := ha
+      unfold places at haCopy
+      unfold unitResidues at haCopy
+      obtain ⟨aNat, aLess, aCoprime⟩ := haCopy
+      apply quadCycloCMType.membership.backward
+      refine ⟨a, ?_, ?_⟩
+      . unfold quadCycloUnits
+        exact ⟨aNat, aLess, aCoprime⟩
+      . rw ← τEq
+        have same := embSame with a, aNat
+        rw same
+    . intro member
+      obtain ⟨a, ha, τEq⟩ := quadCycloCMType.membership.forward with member
+      have haCopy := ha
+      unfold quadCycloUnits at haCopy
+      obtain ⟨aNat, aLess, aCoprime⟩ := haCopy
+      apply cmTypeE.membership.backward
+      refine ⟨a, ?_, ?_⟩
+      . unfold places
+        unfold unitResidues
+        exact ⟨aNat, aLess, aCoprime⟩
+      . rw ← τEq
+        have same := embSame with a, aNat
+        rw same
+  unfold weilDataE
+  unfold quadCycloWeil
+  unfold jE
+  unfold alphaE
+  rw [fieldSame, typeSame]
+
+-- WeilDataOfE.lean, instWeilDataE: these are Weil data for E (known; the
+-- splitting character υ of the source is not part of the record).
+theorem weilDataE.weil (P : Set, s : Nat)
+  requires parameters : Parameters(P)
+  shows IsWeilDatum(weilDataE(P, s))
+proof
+  have bridge := tkC2.weilDataE_eq at P, s with parameters
+  have copy := parameters
+  unfold Parameters at copy
+  obtain ⟨_, n0Nat, dNat, dvd18480, dPrime, congr⟩ := copy
+  obtain ⟨dvdTwice, notDvd⟩ := congr
+  have shape : levelN1(P, s) =
+      mul(Parameters.N0(P), mul(pow(3, add(natLog3(s), 5)), pow(2, s)))
+    unfold levelN1
+    unfold towerDeg
+    rfl
+  rw bridge
+  exact quadCycloWeil.weil at Parameters.N0(P), Parameters.d(P), levelN1(P, s),
+    natLog3(s), s with dPrime, dvd18480, dvdTwice, notDvd, shape
+
+-- Lib/Weil (Space (P.E s) n ε with [V.IsStd], over all finite n and ε):
+-- the standard spaces of E with their theta functionals.
+def stdSpaces (P : Parameters, s : Nat) : Set := stdThetaSpaces(weilDataE(P, s))
+
+-- ConjugateGenerator.lean, the codomain of B : Gal(ℂ/K) → 𝔸f (P.E s): the
+-- finite adeles of E (the source's B takes values in 𝔸f, not 𝔸fˣ).
+def finiteIdeles (P : Parameters, s : Nat) : Set := finAdeles(fieldE(P, s))
+
+end WeilDataOfE
+
+-- Section: The dictionary
+-- Different.lean, Parameters.card_infinitePlace_E: the number of infinite
+-- places of E is φ(N₁) (here by the dictionary, a theorem of layer 4 in
+-- the source's encoding).
+theorem places.card (P : Set, s : Nat)
+  requires parameters : Parameters(P)
+  shows HasCardinality(places(P, s), totient(levelN1(P, s)))
+proof
+  have nNat : levelN1(P, s) ∈ ℕ by typecheck
+  have same : places(P, s) = tkJCoprimeBelow(levelN1(P, s), levelN1(P, s))
+    unfold places
+    ext k
+    constructor
+    . intro hk
+      obtain ⟨kNat, below, coprime⟩ := unitResidues.membership.forward with hk
+      have kIn := membership.of_Less at k, levelN1(P, s) with kNat, nNat
+      have kIn2 := kIn with below
+      apply tkJCoprimeBelow.membership.backward
+      exact ⟨kIn2, coprime⟩
+    . intro hk
+      obtain ⟨kIn, coprime⟩ := tkJCoprimeBelow.membership.forward with hk
+      have kNat := natural.member at levelN1(P, s) with kIn
+      have below := Less.of_membership at k, levelN1(P, s)
+      have below2 := below with kIn
+      apply unitResidues.membership.backward
+      exact ⟨kNat, below2, coprime⟩
+  rw same
+  unfold totient
+  exact tkJ.coprimeBelow.card at levelN1(P, s), levelN1(P, s)
+
+-- Different.lean, instHeegD (the step `grind [→ dvd_trans]`): 8 ∣ d + 1,
+-- as 16 ∣ 18480 ∣ N₀ ∣ 2(d + 1).
+theorem tkP.eight_dvd_d_succ (P : Set)
+  requires parameters : Parameters(P)
+  shows 8 ∣ add(Parameters.d(P), 1)
+proof
+  have copy := parameters
+  unfold Parameters at copy
+  obtain ⟨_, n0Nat, dNat, dvd18480, _, dvdTwice, _⟩ := copy
+  have sixteen : 16 ∣ 18480
+    witness 1155
+    arith
+  have t1 := divides.transitive with sixteen, dvd18480
+  have t2 := divides.transitive with t1, dvdTwice
+  have shape : (16:N) = 2 * 8 by arith
+  rw shape at t2
+  have twoNonzero : (2:N) ≠ (0:N) by arith
+  have cancel := divides.mul_cancel_left at 2, 8, add(Parameters.d(P), 1)
+    with twoNonzero
+  exact cancel.forward with t2
+
+-- Different.lean, coprime_N₁_d (through dvd_norm_c₀): a divisor k of N₀ is
+-- prime to d, as a common divisor g of k and d divides 2(d + 1) − 2d = 2,
+-- hence (8 ∣ d + 1) d + 1, hence 1.
+theorem tkP.coprime_d_of_dvd_N0 (P : Set, k : Nat)
+  requires parameters : Parameters(P)
+  requires divides : k ∣ Parameters.N0(P)
+  shows gcd(k, Parameters.d(P)) = 1
+proof
+  have eight := tkP.eight_dvd_d_succ with parameters
+  have copy := parameters
+  unfold Parameters at copy
+  obtain ⟨_, n0Nat, dNat, _, _, dvdTwice, _⟩ := copy
+  have every := gcd.eq_one_iff at k, Parameters.d(P)
+  apply every.backward
+  intros g gNat gk gd
+  have gN0 := divides.transitive with gk, divides
+  have gTwice := divides.transitive with gN0, dvdTwice
+  have expand : 2 * (Parameters.d(P) + 1) = 2 * Parameters.d(P) + 2 by ring
+  rw expand at gTwice
+  obtain ⟨u, uNat, uEq⟩ := gd
+  have gTwoD : g ∣ 2 * Parameters.d(P)
+    have product : g * (2 * u) = 2 * Parameters.d(P)
+      rw ← uEq
+      ring
+    exact divides.intro with product
+  have gTwo := divides.add_cancel_left at g, 2 * Parameters.d(P), 2 with
+    gTwoD, gTwice
+  obtain ⟨q, qNat, qEq⟩ := eight
+  have twoDvd : 2 ∣ Parameters.d(P) + 1
+    have product : 2 * (4 * q) = Parameters.d(P) + 1
+      rw ← qEq
+      ring
+    exact divides.intro with product
+  have gSucc := divides.transitive with gTwo, twoDvd
+  have gD : g ∣ Parameters.d(P)
+    have product : g * u = Parameters.d(P) by exact uEq
+    exact divides.intro with product
+  have gOne := divides.add_cancel_left at g, Parameters.d(P), 1 with gD, gSucc
+  exact divides.one_only at g with gNat, gOne
+
+-- Different.lean, Parameters.coprime_N₁_d: gcd(N₁, d) = 1.
+theorem levelN1.coprime_d (P : Set, s : Nat)
+  requires parameters : Parameters(P)
+  shows gcd(levelN1(P, s), Parameters.d(P)) = 1
+proof
+  have copy := parameters
+  unfold Parameters at copy
+  obtain ⟨_, n0Nat, dNat, dvd18480, _, _, _⟩ := copy
+  have n0Self := divides.reflexive at Parameters.N0(P)
+  have n0One := tkP.coprime_d_of_dvd_N0 at P, Parameters.N0(P) with
+    parameters, n0Self
+  have two18480 : 2 ∣ 18480
+    witness 9240
+    arith
+  have three18480 : 3 ∣ 18480
+    witness 6160
+    arith
+  have twoN0 := divides.transitive with two18480, dvd18480
+  have threeN0 := divides.transitive with three18480, dvd18480
+  have twoOne := tkP.coprime_d_of_dvd_N0 at P, 2 with parameters, twoN0
+  have threeOne := tkP.coprime_d_of_dvd_N0 at P, 3 with parameters, threeN0
+  have pow3 := coprime.pow_left at 3, Parameters.d(P), natLog3(s) + 5 with
+    threeOne
+  have pow2 := coprime.pow_left at 2, Parameters.d(P), s with twoOne
+  have tower := coprime.mul_of_coprime at 3 ^ (natLog3(s) + 5), 2 ^ s,
+    Parameters.d(P) with pow3, pow2
+  have whole := coprime.mul_of_coprime at Parameters.N0(P),
+    3 ^ (natLog3(s) + 5) * 2 ^ s, Parameters.d(P) with n0One, tower
+  unfold levelN1
+  unfold towerDeg
+  exact whole
+
+-- Different.lean, Parameters.lt_d: 64 < d.
+theorem Parameters.lt_d (P : Set)
+  requires parameters : Parameters(P)
+  shows 64 < Parameters.d(P)
+proof
+  have copy := parameters
+  unfold Parameters at copy
+  obtain ⟨_, n0Nat, dNat, dvd18480, _, dvdTwice, _⟩ := copy
+  have whole := divides.transitive with dvd18480, dvdTwice
+  have shape : (18480:N) = 2 * 9240 by arith
+  rw shape at whole
+  have twoNonzero : (2:N) ≠ (0:N) by arith
+  have cancel := divides.mul_cancel_left at 2, 9240, add(Parameters.d(P), 1)
+    with twoNonzero
+  have half := cancel.forward with whole
+  have nonzero : add(Parameters.d(P), 1) ≠ 0 by arith
+  have bound := divides.le with half, nonzero
+  arith
+
+-- Different.lean, instHeegD: d is a prime ≡ 7 mod 8.
+theorem Parameters.prime_seven_mod_eight (P : Set)
+  requires parameters : Parameters(P)
+  shows PrimeSevenModEight(Parameters.d(P))
+proof
+  have eight := tkP.eight_dvd_d_succ with parameters
+  have copy := parameters
+  unfold Parameters at copy
+  obtain ⟨_, n0Nat, dNat, _, dPrime, _, _⟩ := copy
+  obtain ⟨q, qNat, qEq⟩ := eight
+  have split := natural.zero_or_successor at q
+  unfold PrimeSevenModEight
+  refine ⟨dPrime, ?_⟩
+  cases split with zero | positive
+  . rw zero at qEq
+    exfalso
+    arith
+  . obtain ⟨j, jNat, jEq⟩ := positive
+    rw jEq at qEq
+    have eightNonzero : (8:N) ≠ (0:N) by arith
+    have equation : Parameters.d(P) = 8 * j + 7 by arith
+    have seven : (7:N) < 8 by arith
+    exact mod.unique at 8, Parameters.d(P), j, 7 with eightNonzero, equation,
+      seven

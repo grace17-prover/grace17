@@ -1,0 +1,475 @@
+-- Leray measures on hermitian quadrics over an axiomatised place: a
+-- locally compact ring A with involution, Haar measure, an element τ of
+-- trace one, a skew unit δ, a Haar measure ν on the skew elements, a
+-- modulus md, a unitary character ψ and a Plancherel constant; the skew
+-- part x − x̄; the hyperbolic plane plus a form T, the flat chart of the
+-- quadric h(v, v) = δ⁻¹b and its measure; disintegrations of a measure
+-- along a hermitian form, their uniqueness and transport, and the flat
+-- chart measures as a disintegration of the volume.
+-- Source: grh-compact/src/Lib/General/Measure/Place.lean (TraceOne and
+-- its instance for fields of characteristic 0, Place, skewPart,
+-- isClosed_skewAdjoint and the LocallyCompactSpace instance,
+-- lintegral_eq_mul_lintegral_map, continuous_lintegral_and_lt_top,
+-- measurePreserving_sumElim, measurePreserving_pair_sumElim,
+-- planeSumGram, Place.flatChart, Place.quadricMeasure,
+-- Place.IsDisintegration, Place.measurePreserving_mulVec, Place.md_inv,
+-- Place.md_ne_zero_and_ne_top, Place.map_mul_volume,
+-- Place.star_skewUnit_inv, Place.map_skewMeasure_mul_unit,
+-- Place.skewUnitMul, Place.form_flatChart,
+-- Place.skewMeasure_le_of_sub_mem, IsDisintegration.finite_on_compacts,
+-- IsDisintegration.unique, IsDisintegration.map,
+-- Place.isDisintegration_quadricMeasure). Skipped (measurability
+-- bookkeeping, proof-internal): measurableEmbedding_units_val,
+-- measurable_inverse, lintegral_congr_of_ae_imp, lintegral_le_of_ae_imp,
+-- measurable_sumElim_pair, Place.measurable_flatChart, and the
+-- PolishSpace, BorelSpace and SigmaFinite instances.
+-- Encoding. A place is the hypothesis bundle Place(A, σ, X, vol, τ, δ, ν,
+-- md, ψ, c) on its data: A a commutative ring with involution σ and
+-- topology X, vol a Haar measure of (A, +) on borelSpace(X), and so on
+-- (the source's PolishSpace is weakened to second countable; σ-finiteness
+-- of vol follows). The volume on Aᴵ (Mathlib's Measure.pi) is the stand-in
+-- csGEPiMeasure, the unique measure on the product σ-algebra with the
+-- product values on boxes of finite measure. The skew elements x̄ = −x
+-- form the subgroup skewElements(A, σ) with the subspace topology. Values
+-- in [0, ∞] are ennreal, with the inverse csGEEnnInv. Ring.inverse,
+-- total in the source, is read only at units. The flat chart is a map
+-- ((A × Aᴵ) × skew) → A^{2 ⊎ I}.
+-- Part of the GRH blueprint (layer 4, Lib/General, stage S1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.Measure.Place
+import GRH.General.Measure.HaarModulus
+
+section Place
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Products, inverses and forms
+-- The inverse in [0, ∞], with 0⁻¹ = ∞ and ∞⁻¹ = 0.
+def csGEEnnInv (a : Set) : Set :=
+  ⋃({ b ∈ ennreal | (a = realZero ∧ b = ennTop) ∨ (a = ennTop ∧ b = realZero) ∨
+    (a ≠ realZero ∧ a ≠ ennTop ∧ b = realInv(a)) })
+
+-- The Borel σ-algebra of Aᴵ as a product, and the product topology.
+def piBorel (I X : Set) : Set := piMeasurableSpace(I, borelSpace(X))
+
+def piTop (I X : Set) : Set := piSpace(I, I × {X})
+
+-- STAND-IN for Mathlib's Measure.pi (the volume on ι → A): μ is a measure
+-- on the product σ-algebra with μ(∏ᵢ Sᵢ) = Πᵢ vol(Sᵢ) for Borel Sᵢ of
+-- finite measure; csGEPiMeasure is the unique such measure.
+def csGEBoxFactors (I vol S : Set) : Set := { (i, measureReal(vol, S(i))) | i ∈ I }
+
+predicate csGEIsPiMeasure (I X vol μ : Set) :=
+  Measure(piBorel(I, X), μ) ∧
+  ∀ S ∈ functionSpace(I, borelSigma(X)), (∀ i ∈ I, vol(S(i)) ≠ ennTop) →
+    μ(piSet(I, TopologicalSpace.carrier(X), S)) =
+      finiteRingProduct(I, ℝ, realAdd, realZero, realNeg, realMul, realOne,
+        csGEBoxFactors(I, vol, S))
+
+def csGEPiMeasure (I X vol : Set) : Set :=
+  ⋃({ μ ∈ 𝒫(MeasurableSpace.sets(piBorel(I, X)) × ennreal) | csGEIsPiMeasure(I, X, vol, μ) })
+
+-- The hermitian form h(u, v) = Σᵢ σ(uᵢ)(J v)ᵢ (STAND-IN for hermForm of
+-- GRH.Adelic.Witt.FrameAction, see the header).
+def csGEHermTerms (A σ I J u v : Set) : Set :=
+  { (i, call2(Ring.mul(A), σ(u(i)), mulVec(A, I, I, J, v)(i))) | i ∈ I }
+
+def csGEHermForm (A σ I J u v : Set) : Set :=
+  groupFiniteSum(Ring.additive(A), I, csGEHermTerms(A, σ, I, J, u, v))
+
+-- The skew elements x̄ = −x, as an additive subgroup with the subspace
+-- topology.
+def skewElements (A σ : Set) : Set := { x ∈ Ring.carrier(A) | σ(x) = apply(Ring.neg(A), x) }
+
+def skewGroup (A σ : Set) : Set := subgroupGroup(Ring.additive(A), skewElements(A, σ))
+
+def skewSpace (A σ X : Set) : Set := subspace(X, skewElements(A, σ))
+
+-- Place.lean, skewPart x: the skew element x − x̄.
+def skewPart (A σ x : Set) : Set := call2(Ring.add(A), x, apply(Ring.neg(A), σ(x)))
+
+-- Section: Places
+-- The split (β, β′) ↦ τ δ⁻¹ β + β′ from pairs of skew elements to A.
+def placeSplit (A τ δ σ : Set) : Set :=
+  { (p, call2(Ring.add(A), call2(Ring.mul(A), call2(Ring.mul(A), τ, ringInverse(A, δ)), fst(p)),
+      snd(p))) | p ∈ skewElements(A, σ) × skewElements(A, σ) }
+
+-- The integrand v ↦ G(v) ψ(σ(v) z) and z ↦ |∫ G(v) ψ(σ(v) z) dv|.
+def plancherelIntegrand (A σ ψ G z : Set) : Set :=
+  { (v, ℂ[complexOfReal(G(v)) * ψ(call2(Ring.mul(A), σ(v), z))]) | v ∈ Ring.carrier(A) }
+
+def plancherelTransform (A σ X vol ψ G : Set) : Set :=
+  { (z, complexAbs(complexMeasureIntegral(borelSpace(X), vol, plancherelIntegrand(A, σ, ψ, G, z)))) |
+    z ∈ Ring.carrier(A) }
+
+def squareAbsBound (A g : Set) : Set :=
+  { (u, R[complexAbs(complexOfReal(g(u))) * complexAbs(complexOfReal(g(u)))]) | u ∈ ringUnits(A) }
+
+-- Place.lean, TraceOne and Place: A is a locally compact, second
+-- countable commutative topological ring with continuous involution σ and
+-- Haar measure vol; τ + σ(τ) = 1; δ is a unit with σ(δ) = −δ; ν is a Haar
+-- measure on the skew elements with (β, β′) ↦ τδ⁻¹β + β′ carrying ν × ν to
+-- vol; md : A → [0, ∞] is multiplicative, measurable and invariant under
+-- σ and −1, and x ↦ M x scales the volume of Aⁿ by md(det M)⁻¹; almost
+-- every t is a unit; md⁻¹ ≤ g² on units for some locally integrable g; ψ
+-- is a continuous unitary additive character; and some continuous
+-- integrable G ≥ 0 with G(0) = 1 has ∫ |∫ G(v) ψ(v̄ z) dv| dz ≤ c.
+predicate Place (A σ X vol τ δ ν md ψ c : Set) :=
+  CommRing(A) ∧ RingInvolution(σ, A) ∧ TopologicalRing(A, X) ∧ (σ : X ⇒ X) ∧
+  LocallyCompact(X) ∧ Hausdorff(X) ∧ SecondCountable(X) ∧
+  HaarMeasure(Ring.additive(A), X, vol) ∧
+  τ ∈ Ring.carrier(A) ∧ call2(Ring.add(A), τ, σ(τ)) = Ring.one(A) ∧
+  δ ∈ ringUnits(A) ∧ σ(δ) = apply(Ring.neg(A), δ) ∧
+  HaarMeasure(skewGroup(A, σ), skewSpace(A, σ, X), ν) ∧
+  MeasurePreserving(placeSplit(A, τ, δ, σ),
+    productMeasurableSpace(borelSpace(skewSpace(A, σ, X)), borelSpace(skewSpace(A, σ, X))),
+    productMeasure(borelSpace(skewSpace(A, σ, X)), ν, borelSpace(skewSpace(A, σ, X)), ν),
+    borelSpace(X), vol) ∧
+  FunctionBetween(md, Ring.carrier(A), ennreal) ∧
+  Measurable(md, borelSpace(X), ennMeasurableSpace) ∧
+  md(Ring.one(A)) = realOne ∧
+  (∀ x ∈ Ring.carrier(A), ∀ y ∈ Ring.carrier(A),
+    md(call2(Ring.mul(A), x, y)) = ennMul(md(x), md(y))) ∧
+  (∀ x ∈ Ring.carrier(A), md(σ(x)) = md(x) ∧ md(apply(Ring.neg(A), x)) = md(x)) ∧
+  (∀ n ∈ ℕ, ∀ M ∈ matrixSpace(A, n, n), matDet(A, n, M) ∈ ringUnits(A) →
+    mapMeasure(mulVecMap(A, n, n, M), piBorel(n, X), csGEPiMeasure(n, X, vol), piBorel(n, X)) =
+      smulMeasure(csGEEnnInv(md(matDet(A, n, M))), piBorel(n, X), csGEPiMeasure(n, X, vol))) ∧
+  AlmostEverywhere(borelSpace(X), vol, ringUnits(A)) ∧
+  (∃ g, FunctionBetween(g, Ring.carrier(A), ℝ) ∧
+    (∀ K, Compact(X, K) → RealIntegrableOn(borelSpace(X), vol, g, K)) ∧
+    ∀ u ∈ ringUnits(A), EnnLe(csGEEnnInv(md(u)), squareAbsBound(A, g)(u))) ∧
+  FunctionBetween(ψ, Ring.carrier(A), complexCarrier) ∧ (ψ : X ⇒ complexSpace) ∧
+  (∀ x ∈ Ring.carrier(A), ∀ y ∈ Ring.carrier(A),
+    ψ(call2(Ring.add(A), x, y)) = ℂ[ψ(x) * ψ(y)]) ∧
+  (∀ x ∈ Ring.carrier(A), complexAbs(ψ(x)) = realOne) ∧
+  c ∈ ennreal ∧
+  (∃ G, FunctionBetween(G, Ring.carrier(A), ℝ) ∧ (G : X ⇒ realLine) ∧
+    RealIntegrable(borelSpace(X), vol, G) ∧ (∀ v ∈ Ring.carrier(A), realZero ≤ G(v)) ∧
+    G(Ring.zero(A)) = realOne ∧
+    EnnLe(lintegral(borelSpace(X), vol, plancherelTransform(A, σ, X, vol, ψ, G)), c))
+
+-- Place.lean, the TraceOne instance: in a field of characteristic 0 with
+-- an involution, τ = 1/2 has trace one.
+theorem TraceOne.half (F σ : Set)
+  requires field : Field(F)
+  requires involution : RingInvolution(σ, F)
+  requires charZero : ∀ n ∈ ℕ, n ≠ (0:N) → ringNat(Ring.add(F), Ring.zero(F), Ring.one(F), n) ≠ Ring.zero(F)
+  shows call2(Ring.add(F), ringInverse(F, ringNat(Ring.add(F), Ring.zero(F), Ring.one(F), 2)),
+      σ(ringInverse(F, ringNat(Ring.add(F), Ring.zero(F), Ring.one(F), 2)))) = Ring.one(F)
+proof
+  sorry
+
+-- Place.lean, isClosed_skewAdjoint and its LocallyCompactSpace instance:
+-- the skew elements form a closed subgroup, locally compact when A is.
+theorem skewElements.closed (A σ X : Set)
+  requires top : TopologicalRing(A, X)
+  requires involution : RingInvolution(σ, A)
+  requires continuous : σ : X ⇒ X
+  requires hausdorff : Hausdorff(X)
+  shows ClosedSubgroup(skewElements(A, σ), Ring.additive(A), X) ∧
+    (LocallyCompact(X) → LocallyCompact(skewSpace(A, σ, X))) ∧
+    ∀ x ∈ Ring.carrier(A), skewPart(A, σ, x) ∈ skewElements(A, σ)
+proof
+  sorry
+
+-- Section: General measure facts
+-- Place.lean, lintegral_eq_mul_lintegral_map: if f pushes ζ to c⁻¹ ζ with
+-- c ≠ 0, ∞, then ∫ g dζ = c ∫ g d(f_* ζ).
+theorem lintegral.mul_map (Z ζ f c g : Set)
+  requires measure : Measure(Z, ζ)
+  requires measurable : Measurable(f, Z, Z)
+  requires push : mapMeasure(f, Z, ζ, Z) = smulMeasure(csGEEnnInv(c), Z, ζ)
+  requires finite : c ∈ ennreal ∧ c ≠ realZero ∧ c ≠ ennTop
+  requires values : EnnValued(Z, g)
+  shows lintegral(Z, ζ, g) = ennMul(c, lintegral(Z, mapMeasure(f, Z, ζ, Z), g))
+proof
+  sorry
+
+-- Place.lean, continuous_lintegral_and_lt_top: for F ≥ 0 jointly
+-- continuous on S × Z, vanishing for y outside a compact k, and ζ finite
+-- on compact sets, x ↦ ∫ F(x, y) dζ(y) is finite and continuous.
+def csGESectionAt (Z F x : Set) : Set := { (y, F((x, y))) | y ∈ TopologicalSpace.carrier(Z) }
+
+def csGEParamLIntegral (S Z ζ F : Set) : Set :=
+  { (x, lintegral(borelSpace(Z), ζ, csGESectionAt(Z, F, x))) | x ∈ TopologicalSpace.carrier(S) }
+
+theorem lintegral.continuous_param (S Z ζ F k : Set)
+  requires hausdorff : Hausdorff(Z)
+  requires measure : Measure(borelSpace(Z), ζ)
+  requires finiteCompacts : FiniteOnCompacts(Z, ζ)
+  requires compact : Compact(Z, k)
+  requires values : FunctionBetween(F, TopologicalSpace.carrier(S) × TopologicalSpace.carrier(Z), ℝ)
+  requires nonnegative : ∀ p ∈ TopologicalSpace.carrier(S) × TopologicalSpace.carrier(Z),
+    realZero ≤ F(p)
+  requires continuous : F : productSpace(S, Z) ⇒ realLine
+  requires support : ∀ x ∈ TopologicalSpace.carrier(S), ∀ y ∈ TopologicalSpace.carrier(Z),
+    F((x, y)) ≠ realZero → y ∈ k
+  shows (csGEParamLIntegral(S, Z, ζ, F) : S ⇒ realLine) ∧
+    ∀ x ∈ TopologicalSpace.carrier(S), csGEParamLIntegral(S, Z, ζ, F)(x) ≠ ennTop
+proof
+  sorry
+
+-- Section: Vectors and the flat chart
+-- Joining vectors (p₁, p₂) ↦ p₁ ⊕ p₂, Aᴵ × Aᴷ → A^{I ⊎ K}, and
+-- (r₁, r₂, w) ↦ (r₁, r₂) ⊕ w, A × A × Aᴵ → A^{2 ⊎ I}.
+def csGELeftPart (I u : Set) : Set := { (inl(i), u(i)) | i ∈ I }
+
+def csGERightPart (K v : Set) : Set := { (inr(j), v(j)) | j ∈ K }
+
+def joinVectors (A I K : Set) : Set :=
+  { (p, csGELeftPart(I, fst(p)) ∪ csGERightPart(K, snd(p))) |
+    p ∈ functionSpace(I, A) × functionSpace(K, A) }
+
+def csGEPairHead (a b : Set) : Set := { (inl((0:N)), a), (inl((1:N)), b) }
+
+def pairJoinVectors (A I : Set) : Set :=
+  { (r, csGEPairHead(fst(r), fst(snd(r))) ∪ csGERightPart(I, snd(snd(r)))) |
+    r ∈ A × (A × functionSpace(I, A)) }
+
+-- Place.lean, measurePreserving_sumElim and
+-- measurePreserving_pair_sumElim: joining vectors preserves the volume.
+theorem joinVectors.measure_preserving (A σ X vol τ δ ν md ψ c I K : Set)
+  requires place : Place(A, σ, X, vol, τ, δ, ν, md, ψ, c)
+  requires finiteI : Finite(I)
+  requires finiteK : Finite(K)
+  shows MeasurePreserving(joinVectors(Ring.carrier(A), I, K),
+      productMeasurableSpace(piBorel(I, X), piBorel(K, X)),
+      productMeasure(piBorel(I, X), csGEPiMeasure(I, X, vol), piBorel(K, X), csGEPiMeasure(K, X, vol)),
+      piBorel(I ⊎ K, X), csGEPiMeasure(I ⊎ K, X, vol)) ∧
+    MeasurePreserving(pairJoinVectors(Ring.carrier(A), I),
+      productMeasurableSpace(borelSpace(X), productMeasurableSpace(borelSpace(X), piBorel(I, X))),
+      productMeasure(borelSpace(X), vol,
+        productMeasurableSpace(borelSpace(X), piBorel(I, X)),
+        productMeasure(borelSpace(X), vol, piBorel(I, X), csGEPiMeasure(I, X, vol))),
+      piBorel((2:N) ⊎ I, X), csGEPiMeasure((2:N) ⊎ I, X, vol))
+proof
+  sorry
+
+-- Place.lean, planeSumGram T: the block diagonal Gram matrix with blocks
+-- (0 1; 1 0) and T, on 2 ⊎ I.
+def hyperbolicPlane (A : Set) : Set :=
+  { (((0:N), (0:N)), Ring.zero(A)), (((0:N), (1:N)), Ring.one(A)),
+    (((1:N), (0:N)), Ring.one(A)), (((1:N), (1:N)), Ring.zero(A)) }
+
+def planeSumGram (A I T : Set) : Set :=
+  fromBlocks(A, (2:N), I, (2:N), I, hyperbolicPlane(A), matZero(A, (2:N), I), matZero(A, I, (2:N)), T)
+
+-- Place.lean, Place.flatChart: (t, w, a) ↦ v with v(0) = σ(t)⁻¹ τ
+-- (δ⁻¹b − h(w, w)) + t a, v(1) = t and v(i) = w(i), a chart of the quadric
+-- h(v, v) = δ⁻¹b in the hyperbolic plane plus T.
+def flatChartFirst (A σ τ δ I T b p : Set) : Set :=
+  call2(Ring.add(A),
+    call2(Ring.mul(A), call2(Ring.mul(A), ringInverse(A, σ(fst(fst(p)))), τ),
+      call2(Ring.add(A), call2(Ring.mul(A), ringInverse(A, δ), b),
+        apply(Ring.neg(A), csGEHermForm(A, σ, I, T, snd(fst(p)), snd(fst(p)))))),
+    call2(Ring.mul(A), fst(fst(p)), snd(p)))
+
+def flatChart (A σ τ δ I T b : Set) : Set :=
+  { (p, csGEPairHead(flatChartFirst(A, σ, τ, δ, I, T, b, p), fst(fst(p))) ∪
+      csGERightPart(I, snd(fst(p)))) |
+    p ∈ (Ring.carrier(A) × functionSpace(I, Ring.carrier(A))) × skewElements(A, σ) }
+
+-- Place.lean, Place.quadricMeasure: the image of dt dw dν(a) under the
+-- flat chart, the measure δ_Γ on the quadric.
+def chartSpace (I X σ A : Set) : Set :=
+  productMeasurableSpace(productMeasurableSpace(borelSpace(X), piBorel(I, X)),
+    borelSpace(skewSpace(A, σ, X)))
+
+def quadricMeasure (A σ X vol τ δ ν I T b : Set) : Set :=
+  mapMeasure(flatChart(A, σ, τ, δ, I, T, b), chartSpace(I, X, σ, A),
+    productMeasure(productMeasurableSpace(borelSpace(X), piBorel(I, X)),
+      productMeasure(borelSpace(X), vol, piBorel(I, X), csGEPiMeasure(I, X, vol)),
+      borelSpace(skewSpace(A, σ, X)), ν),
+    piBorel((2:N) ⊎ I, X))
+
+def quadricFamily (A σ X vol τ δ ν I T : Set) : Set :=
+  { (b, quadricMeasure(A, σ, X, vol, τ, δ, ν, I, T, b)) | b ∈ skewElements(A, σ) }
+
+-- Section: Disintegrations
+-- The functions b ↦ ∫ f dl(b), and the integrands x ↦ f(h(x, x), x) and
+-- b ↦ ∫ f(δ⁻¹b, x) dl(b)(x).
+def disintegrationIntegral (I X l f : Set) : Set :=
+  { (b, lintegral(piBorel(I, X), l(b), f)) | b ∈ domain(l) }
+
+def formIntegrand (A σ I J f : Set) : Set :=
+  { (x, f((csGEHermForm(A, σ, I, J, x, x), x))) | x ∈ functionSpace(I, Ring.carrier(A)) }
+
+def fiberIntegrand (A δ I f b : Set) : Set :=
+  { (x, f((call2(Ring.mul(A), ringInverse(A, δ), b), x))) | x ∈ functionSpace(I, Ring.carrier(A)) }
+
+def fiberIntegrals (A σ δ I X l f : Set) : Set :=
+  { (b, lintegral(piBorel(I, X), l(b), fiberIntegrand(A, δ, I, f, b))) | b ∈ skewElements(A, σ) }
+
+-- Place.lean, Place.IsDisintegration μ J l: the measures l(β), β skew,
+-- disintegrate μ along h(x, x) = x*Jx: for f ≥ 0 continuous with compact
+-- support, β ↦ ∫ f dl(β) is continuous and finite, and
+-- ∫ f(h(x, x), x) dμ = ∫∫ f(δ⁻¹β, x) dl(β) dν(β) for measurable f ≥ 0.
+predicate IsDisintegration (A σ X ν δ I μ J l : Set) :=
+  (∀ b ∈ skewElements(A, σ), Measure(piBorel(I, X), l(b))) ∧
+  (∀ f, FunctionBetween(f, functionSpace(I, Ring.carrier(A)), ℝ) →
+    (∀ x ∈ functionSpace(I, Ring.carrier(A)), realZero ≤ f(x)) →
+    (f : piTop(I, X) ⇒ realLine) →
+    (∃ K, Compact(piTop(I, X), K) ∧ ∀ x ∈ functionSpace(I, Ring.carrier(A)), x ∉ K → f(x) = realZero) →
+      (disintegrationIntegral(I, X, l, f) : skewSpace(A, σ, X) ⇒ realLine) ∧
+      ∀ b ∈ skewElements(A, σ), disintegrationIntegral(I, X, l, f)(b) ≠ ennTop) ∧
+  (∀ f, EnnValued(productMeasurableSpace(borelSpace(X), piBorel(I, X)), f) →
+    Measurable(f, productMeasurableSpace(borelSpace(X), piBorel(I, X)), ennMeasurableSpace) →
+      lintegral(piBorel(I, X), μ, formIntegrand(A, σ, I, J, f)) =
+        lintegral(borelSpace(skewSpace(A, σ, X)), ν, fiberIntegrals(A, σ, δ, I, X, l, f)))
+
+-- Section: Laws of a place
+-- Helpers for the laws below.
+def skewScaleMap (A σ τ u : Set) : Set :=
+  { (b, skewPart(A, σ, call2(Ring.mul(A), call2(Ring.mul(A), τ, u), b))) | b ∈ skewElements(A, σ) }
+
+def skewUnitMul (A δ Γ : Set) : Set := call2(Ring.mul(A), δ, Γ)
+
+def skewDifferenceSet (A S : Set) : Set :=
+  { call2(Ring.add(A), fst(q), apply(Ring.neg(A), snd(q))) | q ∈ S × S }
+
+def csGEPushFamily (A I K X M l : Set) : Set :=
+  { (b, mapMeasure(mulVecMap(A, K, I, M), piBorel(I, X), l(b), piBorel(K, X))) | b ∈ domain(l) }
+
+section PlaceLaws
+variable (A σ X vol τ δ ν md ψ c : Set)
+hypothesis place : Place(A, σ, X, vol, τ, δ, ν, md, ψ, c)
+
+-- Place.lean, Place.measurePreserving_mulVec: x ↦ T x preserves the
+-- volume of Aᴵ when σ(det T) det T = 1.
+theorem Place.measurePreserving_mulVec (n T : Set)
+  requires finite : n ∈ ℕ
+  requires matrix : T ∈ matrixSpace(A, n, n)
+  requires unitary : call2(Ring.mul(A), σ(matDet(A, n, T)), matDet(A, n, T)) = Ring.one(A)
+  shows MeasurePreserving(mulVecMap(A, n, n, T), piBorel(n, X), csGEPiMeasure(n, X, vol),
+    piBorel(n, X), csGEPiMeasure(n, X, vol))
+proof
+  sorry
+
+-- Place.lean, Place.md_inv and Place.md_ne_zero_and_ne_top: on units md
+-- is finite, nonzero and inverts with the unit.
+theorem Place.md_unit (u : Set)
+  requires unit : u ∈ ringUnits(A)
+  shows md(ringInverse(A, u)) = csGEEnnInv(md(u)) ∧ md(u) ≠ realZero ∧ md(u) ≠ ennTop
+proof
+  sorry
+
+-- Place.lean, Place.map_mul_volume: x ↦ u x pushes vol to md(u)⁻¹ vol.
+theorem Place.map_mul_volume (u : Set)
+  requires unit : u ∈ ringUnits(A)
+  shows mapMeasure(ringMulLeft(A, u), borelSpace(X), vol, borelSpace(X)) =
+    smulMeasure(csGEEnnInv(md(u)), borelSpace(X), vol)
+proof
+  sorry
+
+-- Place.lean, Place.star_skewUnit_inv: σ(δ⁻¹) = −δ⁻¹.
+theorem Place.star_skewUnit_inv
+  shows σ(ringInverse(A, δ)) = apply(Ring.neg(A), ringInverse(A, δ))
+proof
+  sorry
+
+-- Place.lean, Place.map_skewMeasure_mul_unit: for a unit u with
+-- σ(u) = u, β ↦ skewPart(τ u β) pushes ν to md(u)^{−1/2} ν.
+theorem Place.map_skewMeasure_mul_unit (u : Set)
+  requires unit : u ∈ ringUnits(A)
+  requires hermitian : σ(u) = u
+  shows mapMeasure(skewScaleMap(A, σ, τ, u), borelSpace(skewSpace(A, σ, X)), ν,
+      borelSpace(skewSpace(A, σ, X))) =
+    smulMeasure(realInv(realSqrt(md(u))), borelSpace(skewSpace(A, σ, X)), ν)
+proof
+  sorry
+
+-- Place.lean, Place.skewUnitMul: for Γ with σ(Γ) = Γ, δΓ is skew.
+theorem Place.skewUnitMul_skew (Γ : Set)
+  requires member : Γ ∈ Ring.carrier(A)
+  requires hermitian : σ(Γ) = Γ
+  shows skewUnitMul(A, δ, Γ) ∈ skewElements(A, σ)
+proof
+  sorry
+
+-- Place.lean, Place.form_flatChart: for T hermitian and t a unit, the
+-- flat chart lands on the quadric h(v, v) = δ⁻¹b.
+theorem Place.form_flatChart (I T b p : Set)
+  requires finite : Finite(I)
+  requires matrix : T ∈ matrixSpace(A, I, I)
+  requires hermitian : conjTranspose(A, σ, I, I, T) = T
+  requires skew : b ∈ skewElements(A, σ)
+  requires member : p ∈ (Ring.carrier(A) × functionSpace(I, Ring.carrier(A))) × skewElements(A, σ)
+  requires unit : fst(fst(p)) ∈ ringUnits(A)
+  shows csGEHermForm(A, σ, (2:N) ⊎ I, planeSumGram(A, I, T), flatChart(A, σ, τ, δ, I, T, b)(p),
+      flatChart(A, σ, τ, δ, I, T, b)(p)) =
+    call2(Ring.mul(A), ringInverse(A, δ), b)
+proof
+  sorry
+
+-- Place.lean, Place.skewMeasure_le_of_sub_mem: let S be a set of skew
+-- elements and u a unit with u(τδ⁻¹β + β′) ∈ C for all β, β′ in S − S. If
+-- vol(C)/md(u) ≤ x², then ν(S) ≤ x.
+theorem Place.skewMeasure_le_of_sub_mem (u S C x : Set)
+  requires unit : u ∈ ringUnits(A)
+  requires measurableS : S ∈ borelSigma(skewSpace(A, σ, X))
+  requires measurableC : C ∈ borelSigma(X)
+  requires bound : x ∈ ennreal
+  requires inside : ∀ b ∈ skewDifferenceSet(A, S), ∀ b2 ∈ skewDifferenceSet(A, S),
+    call2(Ring.mul(A), u, placeSplit(A, τ, δ, σ)((b, b2))) ∈ C
+  requires small : EnnLe(ennMul(csGEEnnInv(md(u)), vol(C)), ennMul(x, x))
+  shows EnnLe(ν(S), x)
+proof
+  sorry
+
+-- Place.lean, IsDisintegration.finite_on_compacts: each l(β) is finite
+-- on compact sets.
+theorem IsDisintegration.finite_on_compacts (I μ J l b : Set)
+  requires finite : Finite(I)
+  requires disintegration : IsDisintegration(A, σ, X, ν, δ, I, μ, J, l)
+  requires skew : b ∈ skewElements(A, σ)
+  shows FiniteOnCompacts(piTop(I, X), l(b))
+proof
+  sorry
+
+-- Place.lean, IsDisintegration.unique: two disintegrations of the same
+-- measure along the same form agree at every skew element.
+theorem IsDisintegration.unique (I μ J l l2 b : Set)
+  requires finite : Finite(I)
+  requires disintegration : IsDisintegration(A, σ, X, ν, δ, I, μ, J, l)
+  requires disintegration2 : IsDisintegration(A, σ, X, ν, δ, I, μ, J, l2)
+  requires skew : b ∈ skewElements(A, σ)
+  shows l(b) = l2(b)
+proof
+  sorry
+
+-- Place.lean, IsDisintegration.map: for MᴴJM = T and LM = 1, the images
+-- of l(β) under x ↦ Mx disintegrate the image of μ along J.
+theorem IsDisintegration.map (I K μ T J M L l : Set)
+  requires finiteI : Finite(I)
+  requires finiteK : Finite(K)
+  requires disintegration : IsDisintegration(A, σ, X, ν, δ, I, μ, T, l)
+  requires matrixJ : J ∈ matrixSpace(A, K, K)
+  requires matrixM : M ∈ matrixSpace(A, K, I)
+  requires matrixL : L ∈ matrixSpace(A, I, K)
+  requires form : gramMatrix(A, σ, K, I, I, J, M, M) = T
+  requires leftInverse : matMul(A, I, K, I, L, M) = matOne(A, I)
+  shows IsDisintegration(A, σ, X, ν, δ, K,
+    mapMeasure(mulVecMap(A, K, I, M), piBorel(I, X), μ, piBorel(K, X)), J,
+    csGEPushFamily(A, I, K, X, M, l))
+proof
+  sorry
+
+-- Place.lean, Place.isDisintegration_quadricMeasure: for T hermitian, the
+-- flat chart measures disintegrate the volume of A^{2 ⊎ I} along the form
+-- of the hyperbolic plane plus T.
+theorem Place.isDisintegration_quadricMeasure (I T : Set)
+  requires finite : Finite(I)
+  requires matrix : T ∈ matrixSpace(A, I, I)
+  requires hermitian : conjTranspose(A, σ, I, I, T) = T
+  shows IsDisintegration(A, σ, X, ν, δ, (2:N) ⊎ I, csGEPiMeasure((2:N) ⊎ I, X, vol),
+    planeSumGram(A, I, T), quadricFamily(A, σ, X, vol, τ, δ, ν, I, T))
+proof
+  sorry
+
+end PlaceLaws
+
+end Place

@@ -1,0 +1,1899 @@
+-- Arithmetic Frobenius elements of a number field normal over ℚ inside ℂ,
+-- and the norm of a place at which the Frobenius is trivial: if
+-- x^p ≡ x modulo w for every integer x, the residue field at w is 𝔽_p.
+-- Sources: Mathlib's exists_isArithFrobAt (Algebra.IsInvariant), used in
+-- grh-compact/src/New/Data/WeilDataOfE.lean through frobElem and
+-- q_eq_pow_orderOf_frobElem; FiniteField.roots_X_pow_card_sub_X for the
+-- root count.
+-- Part of the GRH blueprint (layer 1).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.General.NumberTheory.ArithFrobenius
+import GRH.Adelic.Adeles.CoprimeValuation
+import GRH.General.NumberTheory.SplitArith
+
+section FrobeniusTrivial
+variable (K : Set)
+hypothesis field : Field(K)
+hypothesis numberField : NumberField(K)
+
+-- FiniteField.roots_X_pow_card_sub_X with Polynomial.card_roots': a field
+-- in which every element is a root of X^p − X (p ≥ 2) has at most p
+-- elements.
+theorem FiniteField.card_le_of_pow_eq_self (F : Set) (p : Nat)
+  requires fieldF : Field(F)
+  requires finite : Finite(Ring.carrier(F))
+  requires two : 2 ≤ p
+  requires fixed : ∀ y ∈ Ring.carrier(F), Ring.pow(F, y, p) = y
+  shows cardinality(Ring.carrier(F)) ≤ p
+proof
+  have comm := Field.to_comm_ring at F with fieldF
+  have ring := CommRing.to_ring with comm
+  have polys := polynomialRing.comm_ring at F, {0} with comm
+  have pr := CommRing.to_ring with polys
+  have dom := Field.domain at F with fieldF
+  have dom2 := dom
+  obtain ⟨_, nt, _⟩ := dom2
+  have oK : Ring.one(F) ∈ Ring.carrier(F) by typecheck
+  have pN : p ∈ ℕ by typecheck
+  have xIn := polyX.mem at F with comm, polys
+  have xq : Ring.pow(polynomialRing(F, {0}), polyX(F), p) ∈ Ring.carrier(polynomialRing(F, {0})) by typecheck
+  have fIn : polyXPowSubX(F, p) ∈ Ring.carrier(polynomialRing(F, {0}))
+    unfold polyXPowSubX
+    typecheck
+  have coeff : ∀ k ∈ ℕ, polyCoeff(polyXPowSubX(F, p), k) = polyCoeff(Ring.pow(polynomialRing(F, {0}), polyX(F), p), k) - polyCoeff(polyX(F), k)
+    intros k hk
+    have kNat := nat.omega.backward with hk
+    unfold polyXPowSubX
+    exact uni.coeff_sub at F, Ring.pow(polynomialRing(F, {0}), polyX(F), p), polyX(F), k with comm, polys, xq, xIn
+  have top : polyCoeff(polyXPowSubX(F, p), p) = Ring.one(F)
+    rw (coeff with p, pN)
+    rw (uni.X_pow at F, p with comm, polys)
+    have en : p = p by rfl
+    rw ((uni.term_coeff at F, Ring.one(F), p, p with comm, polys, oK).left with en)
+    have n1 : p ≠ 1 by arith
+    rw ((uni.X_coeff at F, p with comm, polys).right with n1)
+    ring
+  have vanish : ∀ k ∈ ℕ, p < k → polyCoeff(polyXPowSubX(F, p), k) = Ring.zero(F)
+    intros k hk lt
+    have kNat := nat.omega.backward with hk
+    rw (coeff with k, hk)
+    rw (uni.X_pow at F, p with comm, polys)
+    have kn : k ≠ p by arith
+    have k1 : k ≠ 1 by arith
+    rw ((uni.term_coeff at F, Ring.one(F), p, k with comm, polys, oK).right with kn)
+    rw ((uni.X_coeff at F, k with comm, polys).right with k1)
+    ring
+  have r := uni.monic_of at F, polyXPowSubX(F, p), p with comm, polys, fIn, top, vanish
+  obtain ⟨monic, degImp⟩ := r
+  have deg := degImp with nt
+  have nz := PolyMonic.ne_zero at F, polyXPowSubX(F, p) with comm, polys, fIn, nt, monic
+  have roots : Ring.carrier(F) ⊆ polyRootSet(F, polyXPowSubX(F, p))
+    intros a aK
+    apply polyRootSet.membership.backward
+    refine ⟨aK, ?_⟩
+    have h := polyEval.hom at F, a with comm, polys, aK
+    have e1 := polyEval.X at F, a with comm, polys, aK
+    unfold polyEval at e1
+    unfold polyEval
+    unfold polyXPowSubX
+    rw (RingHom.map_sub at evaluationAt(F, {0}, constantFunction({0}, Ring.carrier(F), a)), polynomialRing(F, {0}), F, Ring.pow(polynomialRing(F, {0}), polyX(F), p), polyX(F) with h, xq, xIn)
+    rw (tkJ.hom_pow at evaluationAt(F, {0}, constantFunction({0}, Ring.carrier(F), a)), polynomialRing(F, {0}), F, polyX(F), p with h, xIn)
+    rw e1
+    rw (fixed with a, aK)
+    ring
+  have count := cardinality.correct with finite
+  have le := polyRootSet.card_le at F, polyXPowSubX(F, p), Ring.carrier(F), cardinality(Ring.carrier(F)) with dom, polys, fIn, nz, roots, count
+  rw deg at le
+  exact le
+
+-- Ideal.absNorm_eq_pow_inertiaDeg with a trivial Frobenius: at a finite
+-- place w above the rational prime p at which x^p ≡ x for every integer
+-- x, the residue field is 𝔽_p and N(w) = p.
+theorem absNorm.eq_of_forall_pow_sub_mem (w : Set) (p : Nat)
+  requires place : w ∈ finPlaces(K)
+  requires pPrime : Prime(p)
+  requires above : ringNat(Ring.add(K), Ring.zero(K), Ring.one(K), p) ∈ w
+  requires fixed : ∀ x ∈ ringOfIntegers(K),
+    Ring.sub(K, x, Ring.pow(K, x, p)) ∈ w
+  shows absNorm(K, w) = p
+proof
+  have kc := Field.to_comm_ring at K with field
+  have sub := ringOfIntegers.subring at K with field, numberField
+  have sc := subringRing.comm_ring at K, ringOfIntegers(K) with kc, sub
+  have scR : CommRing(ringOfIntegersRing(K))
+    unfold ringOfIntegersRing
+    exact sc
+  have ringR := CommRing.to_ring with scR
+  have cO := ringOfIntegersRing.carrier at K with field, numberField
+  have prime : w ∈ heightOneSpectrum(ringOfIntegersRing(K))
+    have pl := place
+    unfold finPlaces at pl
+    exact pl
+  have ded := ringOfIntegers.dedekind at K with numberField
+  have mx := heightOneSpectrum.maximal at ringOfIntegersRing(K), w with ded, prime
+  obtain ⟨maxi, _⟩ := mx
+  have pr := prime
+  unfold heightOneSpectrum at pr
+  obtain ⟨_, pp, pnz⟩ := pr
+  obtain ⟨proper, _⟩ := pp
+  obtain ⟨wI, _⟩ := proper
+  have fieldF := (quotientRing.field_iff at ringOfIntegersRing(K), w with scR, wI).backward with maxi
+  have fin := ringOfIntegers.finite_quotient at K, w with field, numberField, wI, pnz
+  have qc := quotientRing.comm_ring at ringOfIntegersRing(K), w with scR, wI
+  have sel := idealAbsNorm.selected at ringOfIntegersRing(K), w with scR, wI
+  obtain ⟨_, alt⟩ := sel
+  have normEq : absNorm(K, w) = cardinality(Ring.carrier(quotientRing(ringOfIntegersRing(K), w)))
+    cases alt with fa | fb
+    . have c := cardinality.eq_of_has with fa.right
+      unfold absNorm
+      rw c
+    . exfalso
+      exact fb.left with fin
+  -- the inclusion 𝓞_K → K
+  have inc0 := Subring.inclusion at K, ringOfIntegers(K) with kc, sub
+  have rr : ringOfIntegersRing(K) = subringRing(K, ringOfIntegers(K)) by unfold ringOfIntegersRing; rfl
+  rw ← rr at inc0
+  have powEq : ∀ x ∈ ringOfIntegers(K), Ring.pow(ringOfIntegersRing(K), x, p) = Ring.pow(K, x, p)
+    intros x hx
+    have xR : x ∈ Ring.carrier(ringOfIntegersRing(K)) by rw cO; exact hx
+    have h := tkJ.hom_pow at identity(ringOfIntegers(K)), ringOfIntegersRing(K), K, x, p with inc0, xR
+    have pR : Ring.pow(ringOfIntegersRing(K), x, p) ∈ Ring.carrier(ringOfIntegersRing(K)) by typecheck
+    rw cO at pR
+    rw (identity.apply at Ring.pow(ringOfIntegersRing(K), x, p), ringOfIntegers(K) with pR) at h
+    rw (identity.apply at x, ringOfIntegers(K) with hx) at h
+    exact h
+  have subEq : ∀ x ∈ ringOfIntegers(K), ∀ y ∈ ringOfIntegers(K), Ring.sub(ringOfIntegersRing(K), x, y) = Ring.sub(K, x, y)
+    intros x hx y hy
+    have xR : x ∈ Ring.carrier(ringOfIntegersRing(K)) by rw cO; exact hx
+    have yR : y ∈ Ring.carrier(ringOfIntegersRing(K)) by rw cO; exact hy
+    have h := RingHom.map_sub at identity(ringOfIntegers(K)), ringOfIntegersRing(K), K, x, y with inc0, xR, yR
+    have dR : Ring.sub(ringOfIntegersRing(K), x, y) ∈ Ring.carrier(ringOfIntegersRing(K)) by typecheck
+    rw cO at dR
+    rw (identity.apply at Ring.sub(ringOfIntegersRing(K), x, y), ringOfIntegers(K) with dR) at h
+    rw (identity.apply at x, ringOfIntegers(K) with hx) at h
+    rw (identity.apply at y, ringOfIntegers(K) with hy) at h
+    exact h
+  have castR : natCast(ringOfIntegersRing(K), p) ∈ w
+    have h := tkJ.hom_natCast at identity(ringOfIntegers(K)), ringOfIntegersRing(K), K, p with inc0
+    have nR := tkJ.natCast.mem at ringOfIntegersRing(K), p with ringR
+    rw cO at nR
+    rw (identity.apply at natCast(ringOfIntegersRing(K), p), ringOfIntegers(K) with nR) at h
+    rw h
+    unfold natCast
+    exact above
+  -- the residue field F = 𝓞_K ⧸ w
+  have mkH := quotientMk.hom at ringOfIntegersRing(K), w with scR, wI
+  have castF : natCast(quotientRing(ringOfIntegersRing(K), w), p) = Ring.zero(quotientRing(ringOfIntegersRing(K), w))
+    have h := tkJ.hom_natCast at quotientMk(ringOfIntegersRing(K), w), ringOfIntegersRing(K), quotientRing(ringOfIntegersRing(K), w), p with mkH
+    have nR := tkJ.natCast.mem at ringOfIntegersRing(K), p with ringR
+    have z := (quotientMk.eq_zero_iff at ringOfIntegersRing(K), w, natCast(ringOfIntegersRing(K), p) with scR, wI, nR).backward with castR
+    rw ← h
+    exact z
+  have domF := Field.domain at quotientRing(ringOfIntegersRing(K), w) with fieldF
+  have charP := (CharP.iff_prime_eq_zero at quotientRing(ringOfIntegersRing(K), w), p with qc, domF, pPrime).backward with castF
+  have ff : FiniteField(quotientRing(ringOfIntegersRing(K), w))
+    unfold FiniteField
+    exact ⟨fieldF, fin⟩
+  have cp := FiniteField.char_prime at quotientRing(ringOfIntegersRing(K), w) with qc, ff
+  obtain ⟨_, cpc⟩ := cp
+  have chEq := tkJ.charP.unique at quotientRing(ringOfIntegersRing(K), w), ringChar(quotientRing(ringOfIntegersRing(K), w)), p with cpc, charP
+  have card := FiniteField.card at quotientRing(ringOfIntegersRing(K), w) with ff
+  obtain ⟨n, nN, npos, hc⟩ := card
+  have nNat : Nat(n) by typecheck
+  have qEq := cardinality.eq_of_has with hc
+  rw chEq at qEq
+  have gt := Prime.greater_than_one at p with pPrime
+  have two : 2 ≤ p by arith
+  have p1 : 1 ≤ p by arith
+  have n1 : 1 ≤ n by arith
+  have mono := pow.exponent_monotone at p, 1, n with p1, n1
+  rw (pow.one_right at p) at mono
+  have lower : p ≤ cardinality(Ring.carrier(quotientRing(ringOfIntegersRing(K), w)))
+    rw qEq
+    exact mono
+  -- every residue class y satisfies y^p = y
+  have fixedF : ∀ y ∈ Ring.carrier(quotientRing(ringOfIntegersRing(K), w)), Ring.pow(quotientRing(ringOfIntegersRing(K), w), y, p) = y
+    intros y hy
+    have surj := quotientMk.surjective at ringOfIntegersRing(K), w with scR, wI
+    obtain ⟨fb, onto⟩ := surj
+    obtain ⟨x, xR, rel⟩ := onto with y, hy
+    have ye := FunctionBetween.apply_value with fb, xR, rel
+    rw ← ye
+    have xO : x ∈ ringOfIntegers(K) by rw ← cO; exact xR
+    have hp := tkJ.hom_pow at quotientMk(ringOfIntegersRing(K), w), ringOfIntegersRing(K), quotientRing(ringOfIntegersRing(K), w), x, p with mkH, xR
+    rw ← hp
+    have pR : Ring.pow(ringOfIntegersRing(K), x, p) ∈ Ring.carrier(ringOfIntegersRing(K)) by typecheck
+    have pO : Ring.pow(ringOfIntegersRing(K), x, p) ∈ ringOfIntegers(K) by rw ← cO; exact pR
+    have dm : Ring.sub(ringOfIntegersRing(K), x, Ring.pow(ringOfIntegersRing(K), x, p)) ∈ w
+      have mem := fixed with x, xO
+      rw ← (powEq with x, xO) at mem
+      rw ← (subEq with x, xO, Ring.pow(ringOfIntegersRing(K), x, p), pO) at mem
+      exact mem
+    have e := (quotientMk.eq_iff at ringOfIntegersRing(K), w, x, Ring.pow(ringOfIntegersRing(K), x, p) with scR, wI, xR, pR).backward with dm
+    symm
+    exact e
+  have upper := FiniteField.card_le_of_pow_eq_self at K, quotientRing(ringOfIntegersRing(K), w), p with field, numberField, fieldF, fin, two, fixedF
+  rw normEq
+  arith
+
+end FrobeniusTrivial
+
+section FrobeniusHelpers
+
+-- Helper: in a commutative ring where a · 1 = 0 and b · 1 = 0 with
+-- gcd(a, b) = 1, 1 = 0 (the characteristic divides gcd(a, b)).
+theorem tkL1x.natCast.coprime_one_eq_zero (Q : Set) (a b : Nat)
+  requires comm : CommRing(Q)
+  requires first : natCast(Q, a) = Ring.zero(Q)
+  requires second : natCast(Q, b) = Ring.zero(Q)
+  requires coprime : gcd(a, b) = (1:N)
+  shows Ring.one(Q) = Ring.zero(Q)
+proof
+  have ring := CommRing.to_ring with comm
+  have da := ringChar.dvd at Q, a with comm, first
+  have db := ringChar.dvd at Q, b with comm, second
+  have cNat : Nat(ringChar(Q)) by typecheck
+  have g := gcd.greatest at a, b, ringChar(Q) with da, db
+  rw coprime at g
+  have spec := ringChar.spec at Q with comm
+  obtain ⟨_, law⟩ := spec
+  have oneN : 1 ∈ ℕ by typecheck
+  have z := (law with 1, oneN).backward with g
+  rw (tkJ.natCast.one at Q with ring) at z
+  exact z
+
+-- Bezout in a ring: an ideal containing a · 1 and b · 1 with
+-- gcd(a, b) = 1 contains 1.
+theorem tkL1x.ideal.one_mem_of_coprime (R I : Set) (a b : Nat)
+  requires comm : CommRing(R)
+  requires ideal : Ideal(R, I)
+  requires first : natCast(R, a) ∈ I
+  requires second : natCast(R, b) ∈ I
+  requires coprime : gcd(a, b) = (1:N)
+  shows Ring.one(R) ∈ I
+proof
+  have ring := CommRing.to_ring with comm
+  have qc := quotientRing.comm_ring at R, I with comm, ideal
+  have mkH := quotientMk.hom at R, I with comm, ideal
+  have aR := tkJ.natCast.mem at R, a with ring
+  have bR := tkJ.natCast.mem at R, b with ring
+  have ha := tkJ.hom_natCast at quotientMk(R, I), R, quotientRing(R, I), a with mkH
+  have hb := tkJ.hom_natCast at quotientMk(R, I), R, quotientRing(R, I), b with mkH
+  have za := (quotientMk.eq_zero_iff at R, I, natCast(R, a) with comm, ideal, aR).backward with first
+  rw ha at za
+  have zb := (quotientMk.eq_zero_iff at R, I, natCast(R, b) with comm, ideal, bR).backward with second
+  rw hb at zb
+  have e := tkL1x.natCast.coprime_one_eq_zero at quotientRing(R, I), a, b with qc, za, zb, coprime
+  have m1 := RingHom.map_one with mkH
+  rw e at m1
+  have oR : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+  exact (quotientMk.eq_zero_iff at R, I, Ring.one(R) with comm, ideal, oR).forward with m1
+
+-- Helper: if g ≡ 1 modulo I, then Σ_{i<j} g^i ≡ j modulo I.
+theorem tkL1x.geomSum.quotient_eq_natCast (R I g : Set) (N j : Nat)
+  requires comm : CommRing(R)
+  requires ideal : Ideal(R, I)
+  requires gIn : g ∈ Ring.carrier(R)
+  requires gOne : quotientMk(R, I)(g) = Ring.one(quotientRing(R, I))
+  shows j ≤ N → quotientMk(R, I)(indexedRingSum(rootPowerFamily(R, g, N),
+    identity(N), Ring.add(R), Ring.zero(R), j)) = natCast(quotientRing(R, I), j)
+proof
+  have ringR := CommRing.to_ring with comm
+  have parts := CommRing.parts with comm
+  have qc := quotientRing.comm_ring at R, I with comm, ideal
+  have qRing := CommRing.to_ring with qc
+  have mkH := quotientMk.hom at R, I with comm, ideal
+  have weights := tkJ.rootPowerFamily.function at R, g, N with comm, gIn
+  induction j
+  | zero =>
+    intro le
+    rw indexedRingSum
+    rw (tkJ.natCast.zero at quotientRing(R, I))
+    exact RingHom.map_zero with mkH
+  | succ(i) using ih =>
+    intro le
+    have le2 : i ≤ N by arith
+    have prev := ih with le2
+    have lt : i < N by arith
+    have iIn := membership.of_Less at i, N with *
+    have iMem := iIn with lt
+    have idv := identity.apply at i, N with iMem
+    have val := tkJ.rootPowerFamily.apply at R, g, N, i with comm, gIn, iMem
+    have values : WeightedValues(rootPowerFamily(R, g, N), identity(N), Ring.carrier(R), i)
+      unfold WeightedValues
+      intros x hx
+      have xNat := natural.member at i with hx
+      have xl := Less.of_membership at x, i
+      have xlt := xl with hx
+      have xk : x < N by arith
+      have back := membership.of_Less at x, N with *
+      have xIn := back with xk
+      have idx := identity.apply at x, N with xIn
+      rw idx
+      exact FunctionBetween.apply_closed with weights, xIn
+    have sIn := indexedRingSum.closed at Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), rootPowerFamily(R, g, N), identity(N), i with parts
+    have sMem := sIn with values
+    have pIn : Ring.pow(R, g, i) ∈ Ring.carrier(R) by typecheck
+    rw indexedRingSum
+    rw idv
+    rw val
+    rw (RingHom.map_add at quotientMk(R, I), R, quotientRing(R, I), indexedRingSum(rootPowerFamily(R, g, N), identity(N), Ring.add(R), Ring.zero(R), i), Ring.pow(R, g, i) with mkH, sMem, pIn)
+    rw prev
+    rw (tkJ.hom_pow at quotientMk(R, I), R, quotientRing(R, I), g, i with mkH, gIn)
+    rw gOne
+    rw (Ring.one_pow at quotientRing(R, I), i with qRing)
+    unfold natCast
+    rw ringNat.succ
+
+-- Roots of unity of order prime to p are distinct modulo an ideal over p
+-- (the reduction μ_N → (R ⧸ I)ˣ is injective).
+theorem tkL1x.rootOfUnity.eq_of_sub_mem (R I ζ u : Set) (N p : Nat)
+  requires domain : IntegralDomain(R)
+  requires ideal : Ideal(R, I)
+  requires proper : Ring.one(R) ∉ I
+  requires positive : 0 < N
+  requires pIn : natCast(R, p) ∈ I
+  requires coprime : gcd(N, p) = (1:N)
+  requires ζIn : ζ ∈ Ring.carrier(R)
+  requires uIn : u ∈ Ring.carrier(R)
+  requires ζRoot : Ring.pow(R, ζ, N) = Ring.one(R)
+  requires uRoot : Ring.pow(R, u, N) = Ring.one(R)
+  requires close : Ring.sub(R, u, ζ) ∈ I
+  shows u = ζ
+proof
+  have dd := domain
+  obtain ⟨comm, _, _⟩ := dd
+  have ringR := CommRing.to_ring with comm
+  obtain ⟨M, MNat, nM⟩ := Less.exists_add_one at 0, N with positive
+  have NM : N = M + 1 by arith
+  have zM : Ring.pow(R, ζ, M) ∈ Ring.carrier(R) by typecheck
+  have gIn : call2(Ring.mul(R), u, Ring.pow(R, ζ, M)) ∈ Ring.carrier(R) by typecheck
+  have zN : Ring.pow(R, ζ, N) = call2(Ring.mul(R), Ring.pow(R, ζ, M), ζ)
+    rw NM
+    exact Ring.pow_succ at R, ζ, M with ringR, ζIn
+  have gN : Ring.pow(R, call2(Ring.mul(R), u, Ring.pow(R, ζ, M)), N) = Ring.one(R)
+    rw (Ring.mul_pow_comm at R, u, Ring.pow(R, ζ, M), N with comm, uIn, zM)
+    rw uRoot
+    rw ← (Ring.pow_mul at R, ζ, M, N with ringR, ζIn)
+    have c : M * N = N * M by arith
+    rw c
+    rw (Ring.pow_mul at R, ζ, N, M with ringR, ζIn)
+    rw ζRoot
+    rw (Ring.one_pow at R, M with ringR)
+    ring
+  -- g ≡ 1 modulo I
+  have qc := quotientRing.comm_ring at R, I with comm, ideal
+  have mkH := quotientMk.hom at R, I with comm, ideal
+  have uz := (quotientMk.eq_iff at R, I, u, ζ with comm, ideal, uIn, ζIn).backward with close
+  have gOne : quotientMk(R, I)(call2(Ring.mul(R), u, Ring.pow(R, ζ, M))) = Ring.one(quotientRing(R, I))
+    rw (RingHom.map_mul at quotientMk(R, I), R, quotientRing(R, I), u, Ring.pow(R, ζ, M) with mkH, uIn, zM)
+    rw uz
+    rw ← (RingHom.map_mul at quotientMk(R, I), R, quotientRing(R, I), ζ, Ring.pow(R, ζ, M) with mkH, ζIn, zM)
+    have e : call2(Ring.mul(R), ζ, Ring.pow(R, ζ, M)) = Ring.one(R)
+      rw ← ζRoot
+      rw zN
+      ring
+    rw e
+    exact RingHom.map_one with mkH
+  by_contra ne
+  have gne : call2(Ring.mul(R), u, Ring.pow(R, ζ, M)) ≠ Ring.one(R)
+    intro e
+    apply ne
+    have step : u = call2(Ring.mul(R), call2(Ring.mul(R), u, Ring.pow(R, ζ, M)), ζ)
+      have t : call2(Ring.mul(R), call2(Ring.mul(R), u, Ring.pow(R, ζ, M)), ζ) = call2(Ring.mul(R), u, Ring.pow(R, ζ, N))
+        rw zN
+        ring
+      rw t
+      rw ζRoot
+      ring
+    rw e at step
+    rw step
+    ring
+  have le : N ≤ N by arith
+  have geo := tkJ.geom.indexed at R, call2(Ring.mul(R), u, Ring.pow(R, ζ, M)), N, N with comm, gIn
+  have g2 := geo with le
+  rw gN at g2
+  have sq := tkL1x.geomSum.quotient_eq_natCast at R, I, call2(Ring.mul(R), u, Ring.pow(R, ζ, M)), N, N with comm, ideal, gIn, gOne
+  have sq2 := sq with le
+  have parts := CommRing.parts with comm
+  have weights := tkJ.rootPowerFamily.function at R, call2(Ring.mul(R), u, Ring.pow(R, ζ, M)), N with comm, gIn
+  have sIn : indexedRingSum(rootPowerFamily(R, call2(Ring.mul(R), u, Ring.pow(R, ζ, M)), N), identity(N), Ring.add(R), Ring.zero(R), N) ∈ Ring.carrier(R)
+    have enum := finiteRingSum.enumeration at N, Ring.carrier(R), Ring.add(R), Ring.zero(R), Ring.neg(R), Ring.mul(R), Ring.one(R), rootPowerFamily(R, call2(Ring.mul(R), u, Ring.pow(R, ζ, M)), N), identity(N), N with parts, weights, (identity.bijective at N)
+    rw ← enum
+    exact finiteRingSum.closed with parts, (Finite.natural at N), weights
+  have dIn : Ring.sub(R, call2(Ring.mul(R), u, Ring.pow(R, ζ, M)), Ring.one(R)) ∈ Ring.carrier(R) by typecheck
+  have prod : call2(Ring.mul(R), Ring.sub(R, call2(Ring.mul(R), u, Ring.pow(R, ζ, M)), Ring.one(R)), indexedRingSum(rootPowerFamily(R, call2(Ring.mul(R), u, Ring.pow(R, ζ, M)), N), identity(N), Ring.add(R), Ring.zero(R), N)) = Ring.zero(R)
+    rw g2
+    ring
+  have iff := IntegralDomain.mul_eq_zero at R, Ring.sub(R, call2(Ring.mul(R), u, Ring.pow(R, ζ, M)), Ring.one(R)), indexedRingSum(rootPowerFamily(R, call2(Ring.mul(R), u, Ring.pow(R, ζ, M)), N), identity(N), Ring.add(R), Ring.zero(R), N) with domain, dIn, sIn
+  have split := iff.forward with prod
+  cases split with a | b
+  . apply gne
+    have back : call2(Ring.mul(R), u, Ring.pow(R, ζ, M)) = call2(Ring.add(R), Ring.sub(R, call2(Ring.mul(R), u, Ring.pow(R, ζ, M)), Ring.one(R)), Ring.one(R)) by ring
+    rw back
+    rw a
+    ring
+  . rw b at sq2
+    rw (RingHom.map_zero with mkH) at sq2
+    have nR := tkJ.natCast.mem at R, N with ringR
+    have hn := tkJ.hom_natCast at quotientMk(R, I), R, quotientRing(R, I), N with mkH
+    rw ← hn at sq2
+    symm at sq2
+    have nI := (quotientMk.eq_zero_iff at R, I, natCast(R, N) with comm, ideal, nR).forward with sq2
+    have one := tkL1x.ideal.one_mem_of_coprime at R, I, N, p with comm, ideal, nI, pIn, coprime
+    exact proper with one
+
+-- A square root of −d is fixed by Frobenius modulo a prime over an odd p
+-- not dividing d at which −d is a square: if t ≡ s^p, then t = s.
+theorem tkL1x.sqrt.eq_of_frob (R I s t : Set) (p d x : Nat)
+  requires domain : IntegralDomain(R)
+  requires ideal : PrimeIdeal(R, I)
+  requires pPrime : Prime(p)
+  requires odd : p ≠ 2
+  requires pIn : natCast(R, p) ∈ I
+  requires coprime : gcd(mul(4, d), p) = (1:N)
+  requires residue : p ∣ x * x + d
+  requires sIn : s ∈ Ring.carrier(R)
+  requires tIn : t ∈ Ring.carrier(R)
+  requires sSq : call2(Ring.mul(R), s, s) = apply(Ring.neg(R), natCast(R, d))
+  requires tSq : call2(Ring.mul(R), t, t) = apply(Ring.neg(R), natCast(R, d))
+  requires frob : Ring.sub(R, t, Ring.pow(R, s, p)) ∈ I
+  shows t = s
+proof
+  have dd := domain
+  obtain ⟨comm, _, _⟩ := dd
+  have ringR := CommRing.to_ring with comm
+  have pr := ideal
+  obtain ⟨proper, _⟩ := pr
+  obtain ⟨idealI, oneOut⟩ := proper
+  have d1 : Ring.sub(R, t, s) ∈ Ring.carrier(R) by typecheck
+  have d2 : call2(Ring.add(R), t, s) ∈ Ring.carrier(R) by typecheck
+  have prod : call2(Ring.mul(R), Ring.sub(R, t, s), call2(Ring.add(R), t, s)) = Ring.zero(R)
+    have expand : call2(Ring.mul(R), Ring.sub(R, t, s), call2(Ring.add(R), t, s)) = Ring.sub(R, call2(Ring.mul(R), t, t), call2(Ring.mul(R), s, s)) by ring
+    rw [expand, tSq, sSq]
+    ring
+  have iff := IntegralDomain.mul_eq_zero at R, Ring.sub(R, t, s), call2(Ring.add(R), t, s) with domain, d1, d2
+  have split := iff.forward with prod
+  cases split with a | b
+  . have back : t = call2(Ring.add(R), Ring.sub(R, t, s), s) by ring
+    rw back
+    rw a
+    ring
+  . exfalso
+    -- the residue ring Q = R ⧸ I, a domain of characteristic p
+    have qc := quotientRing.comm_ring at R, I with comm, idealI
+    have qRing := CommRing.to_ring with qc
+    have mkH := quotientMk.hom at R, I with comm, idealI
+    have domQ := (quotientRing.domain_iff at R, I with comm, idealI).backward with ideal
+    have dq := domQ
+    obtain ⟨_, ntQ, _⟩ := dq
+    have pR := tkJ.natCast.mem at R, p with ringR
+    have hp := tkJ.hom_natCast at quotientMk(R, I), R, quotientRing(R, I), p with mkH
+    have pZ := (quotientMk.eq_zero_iff at R, I, natCast(R, p) with comm, idealI, pR).backward with pIn
+    rw hp at pZ
+    have charP := (CharP.iff_prime_eq_zero at quotientRing(R, I), p with qc, domQ, pPrime).backward with pZ
+    have cp := charP
+    obtain ⟨_, law⟩ := cp
+    -- σ = π(s), χ = x · 1, δ = d · 1
+    have sQ : quotientMk(R, I)(s) ∈ Ring.carrier(quotientRing(R, I)) by typecheck
+    have chiIn := tkJ.natCast.mem at quotientRing(R, I), x with qRing
+    have dR := tkJ.natCast.mem at R, d with ringR
+    have hd := tkJ.hom_natCast at quotientMk(R, I), R, quotientRing(R, I), d with mkH
+    have sigSq : call2(Ring.mul(quotientRing(R, I)), quotientMk(R, I)(s), quotientMk(R, I)(s)) = apply(Ring.neg(quotientRing(R, I)), natCast(quotientRing(R, I), d))
+      rw ← (RingHom.map_mul at quotientMk(R, I), R, quotientRing(R, I), s, s with mkH, sIn, sIn)
+      rw sSq
+      rw (RingHom.map_neg at quotientMk(R, I), R, quotientRing(R, I), natCast(R, d) with mkH, dR)
+      rw hd
+    have xxdN : x * x + d ∈ ℕ by typecheck
+    have chiSq := (law with x * x + d, xxdN).backward with residue
+    rw (tkJ.natCast.add at quotientRing(R, I), x * x, d with qRing) at chiSq
+    rw (tkJ.natCast.mul at quotientRing(R, I), x, x with qc) at chiSq
+    -- σ = ±χ
+    have e1 : Ring.sub(quotientRing(R, I), quotientMk(R, I)(s), natCast(quotientRing(R, I), x)) ∈ Ring.carrier(quotientRing(R, I)) by typecheck
+    have e2 : call2(Ring.add(quotientRing(R, I)), quotientMk(R, I)(s), natCast(quotientRing(R, I), x)) ∈ Ring.carrier(quotientRing(R, I)) by typecheck
+    have prodQ : call2(Ring.mul(quotientRing(R, I)), Ring.sub(quotientRing(R, I), quotientMk(R, I)(s), natCast(quotientRing(R, I), x)), call2(Ring.add(quotientRing(R, I)), quotientMk(R, I)(s), natCast(quotientRing(R, I), x))) = Ring.zero(quotientRing(R, I))
+      have expand : call2(Ring.mul(quotientRing(R, I)), Ring.sub(quotientRing(R, I), quotientMk(R, I)(s), natCast(quotientRing(R, I), x)), call2(Ring.add(quotientRing(R, I)), quotientMk(R, I)(s), natCast(quotientRing(R, I), x))) = call2(Ring.add(quotientRing(R, I)), call2(Ring.mul(quotientRing(R, I)), quotientMk(R, I)(s), quotientMk(R, I)(s)), apply(Ring.neg(quotientRing(R, I)), call2(Ring.mul(quotientRing(R, I)), natCast(quotientRing(R, I), x), natCast(quotientRing(R, I), x)))) by ring
+      rw [expand, sigSq]
+      have e : call2(Ring.add(quotientRing(R, I)), apply(Ring.neg(quotientRing(R, I)), natCast(quotientRing(R, I), d)), apply(Ring.neg(quotientRing(R, I)), call2(Ring.mul(quotientRing(R, I)), natCast(quotientRing(R, I), x), natCast(quotientRing(R, I), x)))) = apply(Ring.neg(quotientRing(R, I)), call2(Ring.add(quotientRing(R, I)), call2(Ring.mul(quotientRing(R, I)), natCast(quotientRing(R, I), x), natCast(quotientRing(R, I), x)), natCast(quotientRing(R, I), d))) by ring
+      rw [e, chiSq]
+      ring
+    have iffQ := IntegralDomain.mul_eq_zero at quotientRing(R, I), Ring.sub(quotientRing(R, I), quotientMk(R, I)(s), natCast(quotientRing(R, I), x)), call2(Ring.add(quotientRing(R, I)), quotientMk(R, I)(s), natCast(quotientRing(R, I), x)) with domQ, e1, e2
+    have splitQ := iffQ.forward with prodQ
+    -- the Frobenius of quotientRing(R, I) fixes χ, hence ±χ
+    have fh := frobenius.hom at quotientRing(R, I), p with qc, charP, pPrime
+    obtain ⟨fH, _⟩ := fh
+    have fChi := tkJ.hom_natCast at frobenius(quotientRing(R, I), p), quotientRing(R, I), quotientRing(R, I), x with fH
+    rw (frobenius.apply at quotientRing(R, I), p, natCast(quotientRing(R, I), x) with qc, chiIn) at fChi
+    have negIn : apply(Ring.neg(quotientRing(R, I)), natCast(quotientRing(R, I), x)) ∈ Ring.carrier(quotientRing(R, I)) by typecheck
+    have sigFix : Ring.pow(quotientRing(R, I), quotientMk(R, I)(s), p) = quotientMk(R, I)(s)
+      cases splitQ with c1 | c2
+      . have sx : quotientMk(R, I)(s) = natCast(quotientRing(R, I), x)
+          have back : quotientMk(R, I)(s) = call2(Ring.add(quotientRing(R, I)), Ring.sub(quotientRing(R, I), quotientMk(R, I)(s), natCast(quotientRing(R, I), x)), natCast(quotientRing(R, I), x)) by ring
+          rw back
+          rw c1
+          ring
+        rw sx
+        exact fChi
+      . have sx : quotientMk(R, I)(s) = apply(Ring.neg(quotientRing(R, I)), natCast(quotientRing(R, I), x))
+          have back : quotientMk(R, I)(s) = Ring.sub(quotientRing(R, I), call2(Ring.add(quotientRing(R, I)), quotientMk(R, I)(s), natCast(quotientRing(R, I), x)), natCast(quotientRing(R, I), x)) by ring
+          rw back
+          rw c2
+          ring
+        rw sx
+        rw ← (frobenius.apply at quotientRing(R, I), p, apply(Ring.neg(quotientRing(R, I)), natCast(quotientRing(R, I), x)) with qc, negIn)
+        rw (RingHom.map_neg at frobenius(quotientRing(R, I), p), quotientRing(R, I), quotientRing(R, I), natCast(quotientRing(R, I), x) with fH, chiIn)
+        rw (frobenius.apply at quotientRing(R, I), p, natCast(quotientRing(R, I), x) with qc, chiIn)
+        rw fChi
+    -- π(t) = σ^p = σ and π(t) = −σ, so 2σ = 0
+    have spR : Ring.pow(R, s, p) ∈ Ring.carrier(R) by typecheck
+    have tz := (quotientMk.eq_iff at R, I, t, Ring.pow(R, s, p) with comm, idealI, tIn, spR).backward with frob
+    rw (tkJ.hom_pow at quotientMk(R, I), R, quotientRing(R, I), s, p with mkH, sIn) at tz
+    rw sigFix at tz
+    have m := RingHom.map_add at quotientMk(R, I), R, quotientRing(R, I), t, s with mkH, tIn, sIn
+    rw b at m
+    rw (RingHom.map_zero with mkH) at m
+    rw tz at m
+    -- hence 4d · 1 = −(2σ)² = 0
+    have n4 : natCast(quotientRing(R, I), mul(4, d)) = Ring.zero(quotientRing(R, I))
+      rw (tkJ.natCast.mul at quotientRing(R, I), 4, d with qc)
+      have four : natCast(quotientRing(R, I), 4) = call2(Ring.mul(quotientRing(R, I)), natCast(quotientRing(R, I), 2), natCast(quotientRing(R, I), 2))
+        have f22 : 4 = 2 * 2 by arith
+        rw f22
+        exact tkJ.natCast.mul at quotientRing(R, I), 2, 2 with qc
+      rw four
+      rw (tkJ.natCast.two at quotientRing(R, I) with qRing)
+      have dEq : natCast(quotientRing(R, I), d) = apply(Ring.neg(quotientRing(R, I)), call2(Ring.mul(quotientRing(R, I)), quotientMk(R, I)(s), quotientMk(R, I)(s)))
+        rw sigSq
+        ring
+      rw dEq
+      have e : call2(Ring.mul(quotientRing(R, I)), call2(Ring.mul(quotientRing(R, I)), call2(Ring.add(quotientRing(R, I)), Ring.one(quotientRing(R, I)), Ring.one(quotientRing(R, I))), call2(Ring.add(quotientRing(R, I)), Ring.one(quotientRing(R, I)), Ring.one(quotientRing(R, I)))), apply(Ring.neg(quotientRing(R, I)), call2(Ring.mul(quotientRing(R, I)), quotientMk(R, I)(s), quotientMk(R, I)(s)))) = apply(Ring.neg(quotientRing(R, I)), call2(Ring.mul(quotientRing(R, I)), call2(Ring.add(quotientRing(R, I)), quotientMk(R, I)(s), quotientMk(R, I)(s)), call2(Ring.add(quotientRing(R, I)), quotientMk(R, I)(s), quotientMk(R, I)(s)))) by ring
+      rw e
+      rw ← m
+      ring
+    have one := tkL1x.natCast.coprime_one_eq_zero at quotientRing(R, I), mul(4, d), p with qc, n4, pZ, coprime
+    symm at one
+    exact ntQ with one
+
+end FrobeniusHelpers
+
+section FrobeniusGenerator
+
+-- Helper: a finite field has at least two elements.
+theorem tkL1y.finiteField.two_le_card (F : Set)
+  requires finite : FiniteField(F)
+  shows 2 ≤ cardinality(Ring.carrier(F))
+proof
+  have ff := finite
+  obtain ⟨field, _⟩ := ff
+  have comm := Field.to_comm_ring at F with field
+  have cp := FiniteField.char_prime at F with comm, finite
+  obtain ⟨pr, _⟩ := cp
+  have card := FiniteField.card at F with finite
+  obtain ⟨n, nN, npos, hc⟩ := card
+  have nNat : Nat(n) by typecheck
+  have qEq := cardinality.eq_of_has with hc
+  have pNat : Nat(ringChar(F)) by typecheck
+  have gt := Prime.greater_than_one at ringChar(F) with pr
+  have p1 : 1 ≤ ringChar(F) by arith
+  have n1 : 1 ≤ n by arith
+  have mono := pow.exponent_monotone at ringChar(F), 1, n with p1, n1
+  rw (pow.one_right at ringChar(F)) at mono
+  rw qEq
+  arith
+
+-- The cutting element of the Chinese remainder step: if τ moves y ∈ Q out
+-- of Q, then m = 1 − y^(q−1) has m ≡ 1 modulo Q and τ(m) ∈ Q, q being the
+-- size of the finite residue field R ⧸ Q (FiniteField.pow_card_sub_one).
+theorem tkL1y.frob.cut (R Q τ y : Set)
+  requires comm : CommRing(R)
+  requires prime : PrimeIdeal(R, Q)
+  requires finite : FiniteField(quotientRing(R, Q))
+  requires hom : RingHom(τ, R, R)
+  requires yQ : y ∈ Q
+  requires out : τ(y) ∉ Q
+  shows ∃ m ∈ Ring.carrier(R), Ring.sub(R, m, Ring.one(R)) ∈ Q ∧ τ(m) ∈ Q
+proof
+  have ringR := CommRing.to_ring with comm
+  have ideal := PrimeIdeal.to_ideal at R, Q with prime
+  have qc := quotientRing.comm_ring at R, Q with comm, ideal
+  have qRing := CommRing.to_ring with qc
+  have mkH := quotientMk.hom at R, Q with comm, ideal
+  have yIn := Ideal.mem_carrier at R, Q, y with ideal, yQ
+  have hom0 := hom
+  obtain ⟨_, _, τF, _⟩ := hom0
+  have τy : τ(y) ∈ Ring.carrier(R)
+    exact FunctionBetween.apply_closed with τF, yIn
+  have two := tkL1y.finiteField.two_le_card at quotientRing(R, Q) with finite
+  have qNat : Nat(cardinality(Ring.carrier(quotientRing(R, Q)))) by typecheck
+  have lt : 1 < cardinality(Ring.carrier(quotientRing(R, Q))) by arith
+  obtain ⟨j, jNat, jEq⟩ := Less.exists_add_one at 1, cardinality(Ring.carrier(quotientRing(R, Q))) with lt
+  have s1 : (j + 1) + 1 = cardinality(Ring.carrier(quotientRing(R, Q))) by arith
+  have kEq := sub.of_add_eq at j + 1, 1, cardinality(Ring.carrier(quotientRing(R, Q))) with s1
+  have ykIn : Ring.pow(R, y, cardinality(Ring.carrier(quotientRing(R, Q))) - 1) ∈ Ring.carrier(R) by typecheck
+  have mIn : Ring.sub(R, Ring.one(R), Ring.pow(R, y, cardinality(Ring.carrier(quotientRing(R, Q))) - 1)) ∈ Ring.carrier(R) by typecheck
+  have oneIn : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+  -- y^(q−1) ∈ Q
+  have ykQ : Ring.pow(R, y, cardinality(Ring.carrier(quotientRing(R, Q))) - 1) ∈ Q
+    rw kEq
+    rw (Ring.pow_succ at R, y, j with ringR, yIn)
+    have yjIn : Ring.pow(R, y, j) ∈ Ring.carrier(R) by typecheck
+    exact Ideal.mul_left_mem at R, Q, Ring.pow(R, y, j), y with ideal, yjIn, yQ
+  have z1 := (quotientMk.eq_zero_iff at R, Q, Ring.pow(R, y, cardinality(Ring.carrier(quotientRing(R, Q))) - 1) with comm, ideal, ykIn).backward with ykQ
+  refine ⟨Ring.sub(R, Ring.one(R), Ring.pow(R, y, cardinality(Ring.carrier(quotientRing(R, Q))) - 1)), mIn, ?_, ?_⟩
+  . apply (quotientMk.eq_iff at R, Q, Ring.sub(R, Ring.one(R), Ring.pow(R, y, cardinality(Ring.carrier(quotientRing(R, Q))) - 1)), Ring.one(R) with comm, ideal, mIn, oneIn).forward
+    rw (RingHom.map_sub at quotientMk(R, Q), R, quotientRing(R, Q), Ring.one(R), Ring.pow(R, y, cardinality(Ring.carrier(quotientRing(R, Q))) - 1) with mkH, oneIn, ykIn)
+    rw z1
+    ring
+  . have τm := RingHom.map_sub at τ, R, R, Ring.one(R), Ring.pow(R, y, cardinality(Ring.carrier(quotientRing(R, Q))) - 1) with hom, oneIn, ykIn
+    rw τm
+    rw (RingHom.map_one with hom)
+    rw (tkJ.hom_pow at τ, R, R, y, cardinality(Ring.carrier(quotientRing(R, Q))) - 1 with hom, yIn)
+    have tkIn : Ring.pow(R, τ(y), cardinality(Ring.carrier(quotientRing(R, Q))) - 1) ∈ Ring.carrier(R) by typecheck
+    have dIn : Ring.sub(R, Ring.one(R), Ring.pow(R, τ(y), cardinality(Ring.carrier(quotientRing(R, Q))) - 1)) ∈ Ring.carrier(R) by typecheck
+    apply (quotientMk.eq_zero_iff at R, Q, Ring.sub(R, Ring.one(R), Ring.pow(R, τ(y), cardinality(Ring.carrier(quotientRing(R, Q))) - 1)) with comm, ideal, dIn).forward
+    rw (RingHom.map_sub at quotientMk(R, Q), R, quotientRing(R, Q), Ring.one(R), Ring.pow(R, τ(y), cardinality(Ring.carrier(quotientRing(R, Q))) - 1) with mkH, oneIn, tkIn)
+    rw (tkJ.hom_pow at quotientMk(R, Q), R, quotientRing(R, Q), τ(y), cardinality(Ring.carrier(quotientRing(R, Q))) - 1 with mkH, τy)
+    have πIn : quotientMk(R, Q)(τ(y)) ∈ Ring.carrier(quotientRing(R, Q))
+      exact RingHom.map_mem at quotientMk(R, Q), R, quotientRing(R, Q), τ(y) with mkH, τy
+    have nz : quotientMk(R, Q)(τ(y)) ≠ Ring.zero(quotientRing(R, Q))
+      intro e
+      have back := (quotientMk.eq_zero_iff at R, Q, τ(y) with comm, ideal, τy).forward with e
+      exact out with back
+    have pc := FiniteField.pow_card_sub_one at quotientRing(R, Q), quotientMk(R, Q)(τ(y)) with finite, πIn, nz
+    rw pc
+    rw (RingHom.map_one with mkH)
+    ring
+
+-- The sets F of maps for which some a ≡ g modulo Q is sent into Q by every
+-- map of F moving Q (the induction behind tkL1y.frob.exists_avoiding).
+def tkL1yAvoiding (R Q G g : Set) : Set :=
+  { F ∈ 𝒫(G) | ∃ a ∈ Ring.carrier(R), Ring.sub(R, a, g) ∈ Q ∧
+    (∀ σ ∈ F, (∃ y ∈ Q, σ(y) ∉ Q) → σ(a) ∈ Q) }
+
+-- Chinese remainder for a finite family of endomorphisms: some a ≡ g
+-- modulo Q lies in σ⁻¹(Q) for every σ ∈ G with σ⁻¹(Q) ≠ Q
+-- (Ideal.exists_forall_sub_mem_ideal over the primes σ⁻¹(Q)).
+theorem tkL1y.frob.exists_avoiding (R Q G g : Set)
+  requires comm : CommRing(R)
+  requires prime : PrimeIdeal(R, Q)
+  requires finiteQ : FiniteField(quotientRing(R, Q))
+  requires finite : Finite(G)
+  requires homs : ∀ σ ∈ G, ∃ τ, RingHom(τ, R, R) ∧ (∀ x ∈ Ring.carrier(R), τ(x) = σ(x))
+  requires gIn : g ∈ Ring.carrier(R)
+  shows ∃ a ∈ Ring.carrier(R), Ring.sub(R, a, g) ∈ Q ∧
+    (∀ σ ∈ G, (∃ y ∈ Q, σ(y) ∉ Q) → σ(a) ∈ Q)
+proof
+  have ringR := CommRing.to_ring with comm
+  have ideal := PrimeIdeal.to_ideal at R, Q with prime
+  have mkH := quotientMk.hom at R, Q with comm, ideal
+  have base : ∅ ∈ tkL1yAvoiding(R, Q, G, g)
+    have e : quotientMk(R, Q)(g) = quotientMk(R, Q)(g) by rfl
+    have gg := (quotientMk.eq_iff at R, Q, g, g with comm, ideal, gIn, gIn).forward with e
+    have empty : ∀ σ ∈ ∅, (∃ y ∈ Q, σ(y) ∉ Q) → σ(g) ∈ Q
+      intros σ hσ
+      exfalso
+      simp at hσ
+    have sub : ∅ ⊆ G
+      intros x hx
+      exfalso
+      simp at hx
+    unfold tkL1yAvoiding
+    simp
+  have step : ∀ F ⊆ G, Finite(F) → ∀ s ∈ G, s ∉ F → F ∈ tkL1yAvoiding(R, Q, G, g) →
+      F ∪ {s} ∈ tkL1yAvoiding(R, Q, G, g)
+    intros F FG finF s sG sF FS
+    have FS0 := FS
+    unfold tkL1yAvoiding at FS0
+    simp at FS0
+    obtain ⟨_, a, aIn, aClose, aAvoid⟩ := FS0
+    have subU : F ∪ {s} ⊆ G
+      intros x hx
+      have c := (union2.membership at x, F, {s}).forward with hx
+      cases c with xF | xs
+      . exact FG with xF
+      . have e := singleton.membership.forward with xs
+        rw e
+        exact sG
+    have subP : F ∪ {s} ∈ 𝒫(G)
+      exact (powerset.membership_iff at F ∪ {s}, G).backward with subU
+    unfold tkL1yAvoiding
+    by_cases mv : ∃ y ∈ Q, s(y) ∉ Q
+    . obtain ⟨y, yQ, out⟩ := mv
+      obtain ⟨τ, hom, agree⟩ := homs with s, sG
+      have yIn := Ideal.mem_carrier at R, Q, y with ideal, yQ
+      have ag := agree with y, yIn
+      have out2 : τ(y) ∉ Q
+        rw ag
+        exact out
+      obtain ⟨m, mIn, m1, mτ⟩ := tkL1y.frob.cut at R, Q, τ, y with comm, prime, finiteQ, hom, yQ, out2
+      have amIn : call2(Ring.mul(R), a, m) ∈ Ring.carrier(R) by typecheck
+      have oneIn : Ring.one(R) ∈ Ring.carrier(R) by typecheck
+      have close2 : Ring.sub(R, call2(Ring.mul(R), a, m), g) ∈ Q
+        apply (quotientMk.eq_iff at R, Q, call2(Ring.mul(R), a, m), g with comm, ideal, amIn, gIn).forward
+        rw (RingHom.map_mul at quotientMk(R, Q), R, quotientRing(R, Q), a, m with mkH, aIn, mIn)
+        rw ((quotientMk.eq_iff at R, Q, a, g with comm, ideal, aIn, gIn).backward with aClose)
+        rw ((quotientMk.eq_iff at R, Q, m, Ring.one(R) with comm, ideal, mIn, oneIn).backward with m1)
+        rw (RingHom.map_one with mkH)
+        have qc := quotientRing.comm_ring at R, Q with comm, ideal
+        have gq := RingHom.map_mem at quotientMk(R, Q), R, quotientRing(R, Q), g with mkH, gIn
+        ring
+      have avoid2 : ∀ σ ∈ F ∪ {s}, (∃ y ∈ Q, σ(y) ∉ Q) → σ(call2(Ring.mul(R), a, m)) ∈ Q
+        intros σ hσ ex
+        have σG := subU with hσ
+        obtain ⟨ρ, homρ, agreeρ⟩ := homs with σ, σG
+        rw ← (agreeρ with call2(Ring.mul(R), a, m), amIn)
+        rw (RingHom.map_mul at ρ, R, R, a, m with homρ, aIn, mIn)
+        have ρa := RingHom.map_mem at ρ, R, R, a with homρ, aIn
+        have ρm := RingHom.map_mem at ρ, R, R, m with homρ, mIn
+        have c := (union2.membership at σ, F, {s}).forward with hσ
+        cases c with σF | σs
+        . have inQ := aAvoid with σ, σF, ex
+          rw ← (agreeρ with a, aIn) at inQ
+          exact Ideal.mul_right_mem at R, Q, ρ(m), ρ(a) with ideal, ρm, inQ
+        . have e := singleton.membership.forward with σs
+          have ms : ρ(m) = τ(m)
+            rw [(agreeρ with m, mIn), (agree with m, mIn), e]
+          rw ms
+          exact Ideal.mul_left_mem at R, Q, ρ(a), τ(m) with ideal, ρa, mτ
+      exact ⟨subP, call2(Ring.mul(R), a, m), amIn, close2, avoid2⟩
+    . have avoid2 : ∀ σ ∈ F ∪ {s}, (∃ y ∈ Q, σ(y) ∉ Q) → σ(a) ∈ Q
+        intros σ hσ ex
+        have c := (union2.membership at σ, F, {s}).forward with hσ
+        cases c with σF | σs
+        . exact aAvoid with σ, σF, ex
+        . have e := singleton.membership.forward with σs
+          rw e at ex
+          exfalso
+          exact mv with ex
+      exact ⟨subP, a, aIn, aClose, avoid2⟩
+  have all := Finite.induction at G, tkL1yAvoiding(R, Q, G, g) with base, step
+  have sub : G ⊆ G
+    intros x hx
+    exact hx
+  have GS := all with G, sub, finite
+  unfold tkL1yAvoiding at GS
+  simp at GS
+  obtain ⟨_, a, aIn, aClose, aAvoid⟩ := GS
+  exact ⟨a, aIn, aClose, aAvoid⟩
+
+-- From a generator of the residue units and an element a ≡ g avoiding the
+-- primes σ⁻¹(Q) ≠ Q: a map σ with σ(a) ≡ a^p is an arithmetic Frobenius
+-- (the argument of Algebra.IsInvariant.exists_isArithFrobAt).
+theorem tkL1y.frob.of_generator (R Q G g a : Set) (p : Nat)
+  requires comm : CommRing(R)
+  requires prime : PrimeIdeal(R, Q)
+  requires positive : 0 < p
+  requires homs : ∀ σ ∈ G, ∃ τ, RingHom(τ, R, R) ∧ (∀ x ∈ Ring.carrier(R), τ(x) = σ(x))
+  requires gIn : g ∈ Ring.carrier(R)
+  requires gOut : g ∉ Q
+  requires generates : ∀ x ∈ Ring.carrier(R), x ∉ Q →
+    (∃ k ∈ ℕ, Ring.sub(R, x, Ring.pow(R, g, k)) ∈ Q)
+  requires aIn : a ∈ Ring.carrier(R)
+  requires close : Ring.sub(R, a, g) ∈ Q
+  requires avoid : ∀ σ ∈ G, (∃ y ∈ Q, σ(y) ∉ Q) → σ(a) ∈ Q
+  requires frob : ∃ σ ∈ G, Ring.sub(R, σ(a), Ring.pow(R, a, p)) ∈ Q
+  shows ∃ σ ∈ G, ∀ x ∈ Ring.carrier(R), Ring.sub(R, σ(x), Ring.pow(R, x, p)) ∈ Q
+proof
+  have ringR := CommRing.to_ring with comm
+  have ideal := PrimeIdeal.to_ideal at R, Q with prime
+  have qc := quotientRing.comm_ring at R, Q with comm, ideal
+  have qRing := CommRing.to_ring with qc
+  have mkH := quotientMk.hom at R, Q with comm, ideal
+  obtain ⟨σ, hσ, fa⟩ := frob
+  obtain ⟨τ, hom, agree⟩ := homs with σ, hσ
+  have τa := RingHom.map_mem at τ, R, R, a with hom, aIn
+  have apIn : Ring.pow(R, a, p) ∈ Ring.carrier(R) by typecheck
+  rw ← (agree with a, aIn) at fa
+  have eqA := (quotientMk.eq_iff at R, Q, τ(a), Ring.pow(R, a, p) with comm, ideal, τa, apIn).backward with fa
+  have eqG := (quotientMk.eq_iff at R, Q, a, g with comm, ideal, aIn, gIn).backward with close
+  have keep : ∀ y ∈ Q, τ(y) ∈ Q
+    intros y hy
+    by_contra out
+    have yIn := Ideal.mem_carrier at R, Q, y with ideal, hy
+    have ex : ∃ y ∈ Q, σ(y) ∉ Q
+      rw (agree with y, yIn) at out
+      exact ⟨y, hy, out⟩
+    have sa := avoid with σ, hσ, ex
+    rw ← (agree with a, aIn) at sa
+    have z1 := (quotientMk.eq_zero_iff at R, Q, τ(a) with comm, ideal, τa).backward with sa
+    rw eqA at z1
+    have z2 := (quotientMk.eq_zero_iff at R, Q, Ring.pow(R, a, p) with comm, ideal, apIn).forward with z1
+    have aQ := PrimeIdeal.mem_of_pow_mem at R, Q, a, p with comm, prime, aIn, z2, positive
+    have z3 := (quotientMk.eq_zero_iff at R, Q, a with comm, ideal, aIn).backward with aQ
+    rw eqG at z3
+    have gQ := (quotientMk.eq_zero_iff at R, Q, g with comm, ideal, gIn).forward with z3
+    exact gOut with gQ
+  refine ⟨σ, hσ, ?_⟩
+  intros x hx
+  rw ← (agree with x, hx)
+  have τx := RingHom.map_mem at τ, R, R, x with hom, hx
+  have xpIn : Ring.pow(R, x, p) ∈ Ring.carrier(R) by typecheck
+  apply (quotientMk.eq_iff at R, Q, τ(x), Ring.pow(R, x, p) with comm, ideal, τx, xpIn).forward
+  by_cases xQ : x ∈ Q
+  . have sQ := keep with x, xQ
+    rw ((quotientMk.eq_zero_iff at R, Q, τ(x) with comm, ideal, τx).backward with sQ)
+    obtain ⟨j, jNat, jEq⟩ := Less.exists_add_one at 0, p with positive
+    have pEq : p = j + 1 by arith
+    have xpQ : Ring.pow(R, x, p) ∈ Q
+      rw pEq
+      rw (Ring.pow_succ at R, x, j with ringR, hx)
+      have xjIn : Ring.pow(R, x, j) ∈ Ring.carrier(R) by typecheck
+      exact Ideal.mul_left_mem at R, Q, Ring.pow(R, x, j), x with ideal, xjIn, xQ
+    rw ((quotientMk.eq_zero_iff at R, Q, Ring.pow(R, x, p) with comm, ideal, xpIn).backward with xpQ)
+  . obtain ⟨k, kN, hk⟩ := generates with x, hx, xQ
+    have kNat : Nat(k) by typecheck
+    have gk : Ring.pow(R, g, k) ∈ Ring.carrier(R) by typecheck
+    have ak : Ring.pow(R, a, k) ∈ Ring.carrier(R) by typecheck
+    have e1 := (quotientMk.eq_iff at R, Q, x, Ring.pow(R, g, k) with comm, ideal, hx, gk).backward with hk
+    have e2 : quotientMk(R, Q)(x) = quotientMk(R, Q)(Ring.pow(R, a, k))
+      rw e1
+      rw (tkJ.hom_pow at quotientMk(R, Q), R, quotientRing(R, Q), g, k with mkH, gIn)
+      rw (tkJ.hom_pow at quotientMk(R, Q), R, quotientRing(R, Q), a, k with mkH, aIn)
+      rw eqG
+    have d1 := (quotientMk.eq_iff at R, Q, x, Ring.pow(R, a, k) with comm, ideal, hx, ak).forward with e2
+    have d2 := keep with Ring.sub(R, x, Ring.pow(R, a, k)), d1
+    rw (RingHom.map_sub at τ, R, R, x, Ring.pow(R, a, k) with hom, hx, ak) at d2
+    rw (tkJ.hom_pow at τ, R, R, a, k with hom, aIn) at d2
+    have τak : Ring.pow(R, τ(a), k) ∈ Ring.carrier(R) by typecheck
+    have e3 := (quotientMk.eq_iff at R, Q, τ(x), Ring.pow(R, τ(a), k) with comm, ideal, τx, τak).backward with d2
+    rw e3
+    rw (tkJ.hom_pow at quotientMk(R, Q), R, quotientRing(R, Q), τ(a), k with mkH, τa)
+    rw eqA
+    rw (tkJ.hom_pow at quotientMk(R, Q), R, quotientRing(R, Q), x, p with mkH, hx)
+    rw e2
+    rw ← (tkJ.hom_pow at quotientMk(R, Q), R, quotientRing(R, Q), Ring.pow(R, a, p), k with mkH, apIn)
+    rw ← (tkJ.hom_pow at quotientMk(R, Q), R, quotientRing(R, Q), Ring.pow(R, a, k), p with mkH, ak)
+    have same : Ring.pow(R, Ring.pow(R, a, p), k) = Ring.pow(R, Ring.pow(R, a, k), p)
+      rw ← (Ring.pow_mul at R, a, p, k with ringR, aIn)
+      rw ← (Ring.pow_mul at R, a, k, p with ringR, aIn)
+      have c : p * k = k * p by arith
+      rw c
+    rw same
+
+-- A generator of the residue units lifted to R: the units of the finite
+-- field R ⧸ Q are cyclic (FiniteField.units_cyclic, IsCyclic Kˣ), so some
+-- g ∉ Q has every x ∉ Q congruent to a power of g.
+theorem tkL1y.residue.exists_generator (R Q : Set)
+  requires comm : CommRing(R)
+  requires ideal : Ideal(R, Q)
+  requires finite : FiniteField(quotientRing(R, Q))
+  shows ∃ g ∈ Ring.carrier(R), g ∉ Q ∧ (∀ x ∈ Ring.carrier(R), x ∉ Q →
+    (∃ k ∈ ℕ, Ring.sub(R, x, Ring.pow(R, g, k)) ∈ Q))
+proof
+  have ringR := CommRing.to_ring with comm
+  have ff := finite
+  obtain ⟨fieldF, _⟩ := ff
+  have qc := quotientRing.comm_ring at R, Q with comm, ideal
+  have qRing := CommRing.to_ring with qc
+  have mkH := quotientMk.hom at R, Q with comm, ideal
+  have cyc := FiniteField.units_cyclic at quotientRing(R, Q) with finite
+  obtain ⟨cg, _⟩ := cyc
+  obtain ⟨grp, h, hU, gen⟩ := cg
+  have cU : Group.carrier(unitGroup(quotientRing(R, Q))) = ringUnits(quotientRing(R, Q)) by simp [unitGroup, Group.mk.carrier]
+  have mU : Group.mul(unitGroup(quotientRing(R, Q))) = restrict(Ring.mul(quotientRing(R, Q)), ringUnits(quotientRing(R, Q)) × ringUnits(quotientRing(R, Q))) by simp [unitGroup, Group.mk.mul]
+  have oU : Group.one(unitGroup(quotientRing(R, Q))) = Ring.one(quotientRing(R, Q)) by simp [unitGroup, Group.mk.one]
+  have uSub : ringUnits(quotientRing(R, Q)) ⊆ Ring.carrier(quotientRing(R, Q))
+    intros u hu
+    have m := ringUnits.membership.forward with hu
+    exact m.left
+  have qParts := CommRing.parts with qc
+  have multiplication : IsMagma(Ring.carrier(quotientRing(R, Q)), Ring.mul(quotientRing(R, Q))) by simp [IsCommRing, IsRing, IsMonoid, IsSemigroup]
+  have hU2 : h ∈ ringUnits(quotientRing(R, Q)) by rw ← cU; exact hU
+  have hF := uSub with h, hU2
+  -- group powers of h are ring powers
+  have powEq : ∀ n ∈ ℕ, groupPow(unitGroup(quotientRing(R, Q)), h, n) = Ring.pow(quotientRing(R, Q), h, n)
+    intros n hn
+    have nNat : Nat(n) by typecheck
+    exact tkL1y.unitGroup.pow_eq at quotientRing(R, Q), h, n with qc, grp, hU2
+  -- lift h to g
+  have surj := quotientMk.surjective at R, Q with comm, ideal
+  obtain ⟨fb, onto⟩ := surj
+  obtain ⟨g, gIn, rel⟩ := onto with h, hF
+  have ge := FunctionBetween.apply_value with fb, gIn, rel
+  have hne : h ≠ Ring.zero(quotientRing(R, Q))
+    intro z
+    have u := ringUnits.membership.forward with hU2
+    obtain ⟨_, _, b, bIn, hb, _⟩ := u
+    rw z at hb
+    have zb : call2(Ring.mul(quotientRing(R, Q)), Ring.zero(quotientRing(R, Q)), b) = Ring.zero(quotientRing(R, Q)) by ring
+    rw zb at hb
+    have nt := Field.parts at quotientRing(R, Q) with fieldF
+    have ntq := IsField.nontrivial with nt
+    exact (Nontrivial.distinct with ntq) with hb
+  have gOut : g ∉ Q
+    intro gQ
+    have z := (quotientMk.eq_zero_iff at R, Q, g with comm, ideal, gIn).backward with gQ
+    rw ge at z
+    exact hne with z
+  refine ⟨g, gIn, gOut, ?_⟩
+  intros x hx xQ
+  have πx := RingHom.map_mem at quotientMk(R, Q), R, quotientRing(R, Q), x with mkH, hx
+  have xne : quotientMk(R, Q)(x) ≠ Ring.zero(quotientRing(R, Q))
+    intro z
+    have back := (quotientMk.eq_zero_iff at R, Q, x with comm, ideal, hx).forward with z
+    exact xQ with back
+  have parts := Field.parts at quotientRing(R, Q) with fieldF
+  obtain ⟨y, inv⟩ := IsField.inverse_exists with parts, πx, xne
+  obtain ⟨_, yIn, xy, yx⟩ := inv
+  have unit : RingUnit(quotientRing(R, Q), quotientMk(R, Q)(x))
+    unfold RingUnit
+    exact ⟨πx, y, yIn, yx, xy⟩
+  have xU : quotientMk(R, Q)(x) ∈ ringUnits(quotientRing(R, Q))
+    apply ringUnits.membership.backward
+    exact ⟨πx, unit⟩
+  have xG : quotientMk(R, Q)(x) ∈ Group.carrier(unitGroup(quotientRing(R, Q))) by rw cU; exact xU
+  obtain ⟨n, nN, cases⟩ := gen with quotientMk(R, Q)(x), xG
+  have nNat : Nat(n) by typecheck
+  -- it suffices to write π(x) as a ring power of h
+  have finish : ∀ k ∈ ℕ, quotientMk(R, Q)(x) = Ring.pow(quotientRing(R, Q), h, k) →
+      (∃ k ∈ ℕ, Ring.sub(R, x, Ring.pow(R, g, k)) ∈ Q)
+    intros k kN e
+    have kNat : Nat(k) by typecheck
+    have gk : Ring.pow(R, g, k) ∈ Ring.carrier(R) by typecheck
+    have d := (quotientMk.eq_iff at R, Q, x, Ring.pow(R, g, k) with comm, ideal, hx, gk).forward
+    refine ⟨k, kN, ?_⟩
+    apply d
+    rw (tkJ.hom_pow at quotientMk(R, Q), R, quotientRing(R, Q), g, k with mkH, gIn)
+    rw ge
+    exact e
+  have pn := powEq with n, nN
+  cases cases with c1 | c2
+  . rw pn at c1
+    exact finish with n, nN, c1
+  . -- π(x) is the inverse of z = h^n, so π(x) = z^(q−2)
+    have zG := Group.pow_mem at unitGroup(quotientRing(R, Q)), h, n with grp, hU
+    have law := Group.inv_mul at unitGroup(quotientRing(R, Q)), groupPow(unitGroup(quotientRing(R, Q)), h, n) with grp, zG
+    rw ← c2 at law
+    rw mU at law
+    rw oU at law
+    have zU : groupPow(unitGroup(quotientRing(R, Q)), h, n) ∈ ringUnits(quotientRing(R, Q)) by rw ← cU; exact zG
+    rw (restrictBinary.value_on_subset at Ring.carrier(quotientRing(R, Q)), ringUnits(quotientRing(R, Q)), Ring.mul(quotientRing(R, Q)), quotientMk(R, Q)(x), groupPow(unitGroup(quotientRing(R, Q)), h, n) with multiplication, uSub, xU, zU) at law
+    rw pn at law
+    have zF : Ring.pow(quotientRing(R, Q), h, n) ∈ Ring.carrier(quotientRing(R, Q)) by typecheck
+    have zne : Ring.pow(quotientRing(R, Q), h, n) ≠ Ring.zero(quotientRing(R, Q))
+      intro z
+      rw z at law
+      have zb : call2(Ring.mul(quotientRing(R, Q)), quotientMk(R, Q)(x), Ring.zero(quotientRing(R, Q))) = Ring.zero(quotientRing(R, Q)) by ring
+      rw zb at law
+      have ntq := IsField.nontrivial with parts
+      exact (Nontrivial.distinct with ntq) with law
+    have two := tkL1y.finiteField.two_le_card at quotientRing(R, Q) with finite
+    have qNat : Nat(cardinality(Ring.carrier(quotientRing(R, Q)))) by typecheck
+    have lt : 1 < cardinality(Ring.carrier(quotientRing(R, Q))) by arith
+    obtain ⟨j, jNat, jEq⟩ := Less.exists_add_one at 1, cardinality(Ring.carrier(quotientRing(R, Q))) with lt
+    have s1 : (j + 1) + 1 = cardinality(Ring.carrier(quotientRing(R, Q))) by arith
+    have s2 : j + 2 = cardinality(Ring.carrier(quotientRing(R, Q))) by arith
+    have e1 := sub.of_add_eq at j + 1, 1, cardinality(Ring.carrier(quotientRing(R, Q))) with s1
+    have e2 := sub.of_add_eq at j, 2, cardinality(Ring.carrier(quotientRing(R, Q))) with s2
+    have qEq : cardinality(Ring.carrier(quotientRing(R, Q))) - 1 = (cardinality(Ring.carrier(quotientRing(R, Q))) - 2) + 1
+      rw [e1, e2]
+    have pc := FiniteField.pow_card_sub_one at quotientRing(R, Q), Ring.pow(quotientRing(R, Q), h, n) with finite, zF, zne
+    rw qEq at pc
+    rw (Ring.pow_succ_left at quotientRing(R, Q), Ring.pow(quotientRing(R, Q), h, n), cardinality(Ring.carrier(quotientRing(R, Q))) - 2 with qRing, zF) at pc
+    have wF : Ring.pow(quotientRing(R, Q), Ring.pow(quotientRing(R, Q), h, n), cardinality(Ring.carrier(quotientRing(R, Q))) - 2) ∈ Ring.carrier(quotientRing(R, Q)) by typecheck
+    have e : quotientMk(R, Q)(x) = Ring.pow(quotientRing(R, Q), h, n * (cardinality(Ring.carrier(quotientRing(R, Q))) - 2))
+      rw (Ring.pow_mul at quotientRing(R, Q), h, n, cardinality(Ring.carrier(quotientRing(R, Q))) - 2 with qRing, hF)
+      have t : quotientMk(R, Q)(x) = call2(Ring.mul(quotientRing(R, Q)), quotientMk(R, Q)(x), call2(Ring.mul(quotientRing(R, Q)), Ring.pow(quotientRing(R, Q), h, n), Ring.pow(quotientRing(R, Q), Ring.pow(quotientRing(R, Q), h, n), cardinality(Ring.carrier(quotientRing(R, Q))) - 2)))
+        rw pc
+        ring
+      rw t
+      have t2 : call2(Ring.mul(quotientRing(R, Q)), quotientMk(R, Q)(x), call2(Ring.mul(quotientRing(R, Q)), Ring.pow(quotientRing(R, Q), h, n), Ring.pow(quotientRing(R, Q), Ring.pow(quotientRing(R, Q), h, n), cardinality(Ring.carrier(quotientRing(R, Q))) - 2))) = call2(Ring.mul(quotientRing(R, Q)), call2(Ring.mul(quotientRing(R, Q)), quotientMk(R, Q)(x), Ring.pow(quotientRing(R, Q), h, n)), Ring.pow(quotientRing(R, Q), Ring.pow(quotientRing(R, Q), h, n), cardinality(Ring.carrier(quotientRing(R, Q))) - 2)) by ring
+      rw t2
+      rw law
+      ring
+    have kN : n * (cardinality(Ring.carrier(quotientRing(R, Q))) - 2) ∈ ℕ by typecheck
+    exact finish with n * (cardinality(Ring.carrier(quotientRing(R, Q))) - 2), kN, e
+
+end FrobeniusGenerator
+
+section FrobeniusNumberField
+variable (K : Set)
+hypothesis field : Field(K)
+hypothesis numberField : NumberField(K)
+
+-- The arithmetic Frobenius of a finite set G of endomorphisms of a number
+-- field K at a finite place w above p, given that every integer a has
+-- some σ ∈ G with σ(a) ≡ a^p modulo w (the reduction of
+-- Algebra.IsInvariant.exists_isArithFrobAt to the generator of the residue
+-- units and the Chinese remainder theorem).
+theorem tkL1y.frob.of_forall_exists (w G : Set) (p : Nat)
+  requires finite : Finite(G)
+  requires homs : ∀ σ ∈ G, RingHom(σ, K, K)
+  requires place : w ∈ finPlaces(K)
+  requires pPrime : Prime(p)
+  requires frob : ∀ a ∈ ringOfIntegers(K), ∃ σ ∈ G,
+    Ring.sub(K, σ(a), Ring.pow(K, a, p)) ∈ w
+  shows ∃ σ ∈ G, ∀ x ∈ ringOfIntegers(K),
+    Ring.sub(K, σ(x), Ring.pow(K, x, p)) ∈ w
+proof
+  have kc := Field.to_comm_ring at K with field
+  have sub := ringOfIntegers.subring at K with field, numberField
+  have sc := subringRing.comm_ring at K, ringOfIntegers(K) with kc, sub
+  have scR : CommRing(ringOfIntegersRing(K))
+    unfold ringOfIntegersRing
+    exact sc
+  have ringR := CommRing.to_ring with scR
+  have cO := ringOfIntegersRing.carrier at K with field, numberField
+  have prime : w ∈ heightOneSpectrum(ringOfIntegersRing(K))
+    have pl := place
+    unfold finPlaces at pl
+    exact pl
+  have ded := ringOfIntegers.dedekind at K with numberField
+  have mx := heightOneSpectrum.maximal at ringOfIntegersRing(K), w with ded, prime
+  obtain ⟨maxi, _⟩ := mx
+  have pr := prime
+  unfold heightOneSpectrum at pr
+  obtain ⟨_, pp, pnz⟩ := pr
+  have pp0 := pp
+  obtain ⟨proper, _⟩ := pp0
+  obtain ⟨wI, _⟩ := proper
+  have fieldF := (quotientRing.field_iff at ringOfIntegersRing(K), w with scR, wI).backward with maxi
+  have fin := ringOfIntegers.finite_quotient at K, w with field, numberField, wI, pnz
+  have ff : FiniteField(quotientRing(ringOfIntegersRing(K), w))
+    unfold FiniteField
+    exact ⟨fieldF, fin⟩
+  -- the inclusion 𝓞_K → K
+  have inc0 := Subring.inclusion at K, ringOfIntegers(K) with kc, sub
+  have rr : ringOfIntegersRing(K) = subringRing(K, ringOfIntegers(K)) by unfold ringOfIntegersRing; rfl
+  rw ← rr at inc0
+  have powEq : ∀ x ∈ ringOfIntegers(K), Ring.pow(ringOfIntegersRing(K), x, p) = Ring.pow(K, x, p)
+    intros x hx
+    have xR : x ∈ Ring.carrier(ringOfIntegersRing(K)) by rw cO; exact hx
+    have h := tkJ.hom_pow at identity(ringOfIntegers(K)), ringOfIntegersRing(K), K, x, p with inc0, xR
+    have pR : Ring.pow(ringOfIntegersRing(K), x, p) ∈ Ring.carrier(ringOfIntegersRing(K)) by typecheck
+    rw cO at pR
+    rw (identity.apply at Ring.pow(ringOfIntegersRing(K), x, p), ringOfIntegers(K) with pR) at h
+    rw (identity.apply at x, ringOfIntegers(K) with hx) at h
+    exact h
+  have subEq : ∀ x ∈ ringOfIntegers(K), ∀ y ∈ ringOfIntegers(K), Ring.sub(ringOfIntegersRing(K), x, y) = Ring.sub(K, x, y)
+    intros x hx y hy
+    have xR : x ∈ Ring.carrier(ringOfIntegersRing(K)) by rw cO; exact hx
+    have yR : y ∈ Ring.carrier(ringOfIntegersRing(K)) by rw cO; exact hy
+    have h := RingHom.map_sub at identity(ringOfIntegers(K)), ringOfIntegersRing(K), K, x, y with inc0, xR, yR
+    have dR : Ring.sub(ringOfIntegersRing(K), x, y) ∈ Ring.carrier(ringOfIntegersRing(K)) by typecheck
+    rw cO at dR
+    rw (identity.apply at Ring.sub(ringOfIntegersRing(K), x, y), ringOfIntegers(K) with dR) at h
+    rw (identity.apply at x, ringOfIntegers(K) with hx) at h
+    rw (identity.apply at y, ringOfIntegers(K) with hy) at h
+    exact h
+  -- each σ restricts to an endomorphism of 𝓞_K
+  have closedO : ∀ σ ∈ G, ∀ x ∈ ringOfIntegers(K), σ(x) ∈ ringOfIntegers(K)
+    intros σ hσ x hx
+    have hom := homs with σ, hσ
+    exact ringOfIntegers.map_mem at K, K, σ, x with numberField, numberField, hom, hx
+  have homsR : ∀ σ ∈ G, ∃ τ, RingHom(τ, ringOfIntegersRing(K), ringOfIntegersRing(K)) ∧
+      (∀ x ∈ Ring.carrier(ringOfIntegersRing(K)), τ(x) = σ(x))
+    intros σ hσ
+    have hom := homs with σ, hσ
+    have hom0 := hom
+    obtain ⟨_, _, σF, _⟩ := hom0
+    have rh := tkF.ringOfIntegersMap.hom at K, K, σ with numberField, numberField, hom
+    have ksub := sub.left
+    have vals : ∀ x ∈ Ring.carrier(ringOfIntegersRing(K)), ringOfIntegersMap(σ, K)(x) = σ(x)
+      intros x hx
+      rw cO at hx
+      unfold ringOfIntegersMap
+      exact restrict.apply at σ, Ring.carrier(K), Ring.carrier(K), ringOfIntegers(K), ringOfIntegers(K), x with σF, ksub, (closedO with σ, hσ), hx
+    exact ⟨ringOfIntegersMap(σ, K), rh, vals⟩
+  have gt := Prime.greater_than_one at p with pPrime
+  have positive : 0 < p by arith
+  obtain ⟨g, gIn, gOut, generates⟩ := tkL1y.residue.exists_generator at ringOfIntegersRing(K), w with scR, wI, ff
+  obtain ⟨a, aIn, close, avoid⟩ := tkL1y.frob.exists_avoiding at ringOfIntegersRing(K), w, G, g with scR, pp, ff, finite, homsR, gIn
+  have aO : a ∈ ringOfIntegers(K) by rw ← cO; exact aIn
+  have frobR : ∃ σ ∈ G, Ring.sub(ringOfIntegersRing(K), σ(a), Ring.pow(ringOfIntegersRing(K), a, p)) ∈ w
+    obtain ⟨σ, hσ, fa⟩ := frob with a, aO
+    have σa := closedO with σ, hσ, a, aO
+    have apR : Ring.pow(ringOfIntegersRing(K), a, p) ∈ Ring.carrier(ringOfIntegersRing(K)) by typecheck
+    rw cO at apR
+    rw ← (powEq with a, aO) at fa
+    rw ← (subEq with σ(a), σa, Ring.pow(ringOfIntegersRing(K), a, p), apR) at fa
+    exact ⟨σ, hσ, fa⟩
+  obtain ⟨σ, hσ, all⟩ := tkL1y.frob.of_generator at ringOfIntegersRing(K), w, G, g, a, p with scR, pp, positive, homsR, gIn, gOut, generates, aIn, close, avoid, frobR
+  refine ⟨σ, hσ, ?_⟩
+  intros x hx
+  have xR : x ∈ Ring.carrier(ringOfIntegersRing(K)) by rw cO; exact hx
+  have m := all with x, xR
+  have σx := closedO with σ, hσ, x, hx
+  have xpR : Ring.pow(ringOfIntegersRing(K), x, p) ∈ Ring.carrier(ringOfIntegersRing(K)) by typecheck
+  rw cO at xpR
+  rw (subEq with σ(x), σx, Ring.pow(ringOfIntegersRing(K), x, p), xpR) at m
+  rw (powEq with x, hx) at m
+  exact m
+
+end FrobeniusNumberField
+
+-- The linear factors X − σ(a), σ ∈ G, of ∏_σ (X − σ(a))
+-- (MulSemiringAction.charpoly).
+defgraph tkL1zRootFactors (R G a : Set) (σ ∈ G) :
+    Ring.carrier(polynomialRing(R, {0})) :=
+  polyXSubC(R, σ(a))
+requires ring : CommRing(R)
+requires points : ∀ σ ∈ G, σ(a) ∈ Ring.carrier(R)
+proof
+  have ai := points with σ, member
+  have pc := polynomialRing.comm_ring at R, {0} with ring
+  have pr := CommRing.to_ring with pc
+  have xIn := X.mem at R, {0}, 0 with ring
+  have cIn := polynomialConstant.mem at R, {0}, σ(a) with ring, ai
+  unfold polyXSubC
+  unfold polyX
+  unfold polyC
+  exact Ring.sub_mem with *
+
+-- The values y − ψ(σ(a)), σ ∈ G, of those factors at y under ψ.
+defgraph tkL1zRootValues (F f G a y : Set) (σ ∈ G) : Ring.carrier(F) :=
+  Ring.sub(F, y, f(σ(a)))
+requires ring : CommRing(F)
+requires points : ∀ σ ∈ G, f(σ(a)) ∈ Ring.carrier(F)
+requires value : y ∈ Ring.carrier(F)
+proof
+  have ai := points with σ, member
+  have fr := CommRing.to_ring with ring
+  exact Ring.sub_mem with *
+
+-- ∏_{σ ∈ G} (X − σ(a)).
+def tkL1zRootPoly (R G a : Set) : Set :=
+  finiteRingProduct(G, Ring.carrier(polynomialRing(R, {0})),
+    Ring.add(polynomialRing(R, {0})), Ring.zero(polynomialRing(R, {0})),
+    Ring.neg(polynomialRing(R, {0})), Ring.mul(polynomialRing(R, {0})),
+    Ring.one(polynomialRing(R, {0})), tkL1zRootFactors(R, G, a))
+
+theorem tkL1z.rootPoly.mem (R G a : Set)
+  requires comm : CommRing(R)
+  requires finite : Finite(G)
+  requires points : ∀ σ ∈ G, σ(a) ∈ Ring.carrier(R)
+  shows tkL1zRootPoly(R, G, a) ∈ Ring.carrier(polynomialRing(R, {0}))
+proof
+  have polys := polynomialRing.comm_ring at R, {0} with comm
+  have pp := CommRing.parts with polys
+  have fam := tkL1zRootFactors.function at R, G, a with comm, points
+  unfold tkL1zRootPoly
+  exact finiteRingProduct.closed at G, Ring.carrier(polynomialRing(R, {0})), Ring.add(polynomialRing(R, {0})), Ring.zero(polynomialRing(R, {0})), Ring.neg(polynomialRing(R, {0})), Ring.mul(polynomialRing(R, {0})), Ring.one(polynomialRing(R, {0})), tkL1zRootFactors(R, G, a) with pp, finite, fam
+
+-- MulSemiringAction.charpoly is invariant: a map τ that permutes the
+-- σ(a) (through a bijection π of G) fixes ∏_σ (X − σ(a)).
+theorem tkL1z.rootPoly.map_eq (R G a t π : Set)
+  requires comm : CommRing(R)
+  requires finite : Finite(G)
+  requires points : ∀ σ ∈ G, σ(a) ∈ Ring.carrier(R)
+  requires hom : t : R →+* R
+  requires bijective : BijectiveBetween(π, G, G)
+  requires permutes : ∀ σ ∈ G, π(σ)(a) = t(σ(a))
+  shows polyMap(R, R, t)(tkL1zRootPoly(R, G, a)) = tkL1zRootPoly(R, G, a)
+proof
+  have polys := polynomialRing.comm_ring at R, {0} with comm
+  have pr := CommRing.to_ring with polys
+  have pp := CommRing.parts with polys
+  have fam := tkL1zRootFactors.function at R, G, a with comm, points
+  have mapH := polyMap.hom at R, R, t with comm, polys, comm, hom
+  have mapP := RingHom.parts with mapH
+  have πf := Injective.function with (Bijective.injective with bijective)
+  have vf := compose.function at tkL1zRootFactors(R, G, a), π, G, G, Ring.carrier(polynomialRing(R, {0})) with πf, fam
+  have xIn := X.mem at R, {0}, 0 with comm
+  have entries : ∀ σ ∈ G, compose(tkL1zRootFactors(R, G, a), π, G, G, Ring.carrier(polynomialRing(R, {0})))(σ) = polyMap(R, R, t)(tkL1zRootFactors(R, G, a)(σ))
+    intros σ hσ
+    have πσ := FunctionBetween.apply_closed with πf, hσ
+    rw (compose.apply at tkL1zRootFactors(R, G, a), π, G, G, Ring.carrier(polynomialRing(R, {0})), σ with πf, fam, hσ)
+    rw (tkL1zRootFactors.value at R, G, a, π(σ) with comm, points, πσ)
+    rw (tkL1zRootFactors.value at R, G, a, σ with comm, points, hσ)
+    have σa := points with σ, hσ
+    have cIn := polynomialConstant.mem at R, {0}, σ(a) with comm, σa
+    unfold polyXSubC
+    rw (RingHom.map_sub at polyMap(R, R, t), polynomialRing(R, {0}), polynomialRing(R, {0}), polyX(R), polyC(R, σ(a)) with mapH)
+    rw (polyMap.X at R, R, t with comm, polys, comm, hom)
+    rw (polyMap.C at R, R, t, σ(a) with comm, polys, comm, hom, σa)
+    rw (permutes with σ, hσ)
+  have m := finiteRingProduct.map at Ring.carrier(polynomialRing(R, {0})), Ring.add(polynomialRing(R, {0})), Ring.zero(polynomialRing(R, {0})), Ring.neg(polynomialRing(R, {0})), Ring.mul(polynomialRing(R, {0})), Ring.one(polynomialRing(R, {0})), Ring.carrier(polynomialRing(R, {0})), Ring.add(polynomialRing(R, {0})), Ring.zero(polynomialRing(R, {0})), Ring.neg(polynomialRing(R, {0})), Ring.mul(polynomialRing(R, {0})), Ring.one(polynomialRing(R, {0})), polyMap(R, R, t), G, tkL1zRootFactors(R, G, a), compose(tkL1zRootFactors(R, G, a), π, G, G, Ring.carrier(polynomialRing(R, {0}))) with pp, pp, mapP, finite, fam, vf, entries
+  have values : ∀ d ∈ G, compose(tkL1zRootFactors(R, G, a), π, G, G, Ring.carrier(polynomialRing(R, {0})))(d) = tkL1zRootFactors(R, G, a)(π(d))
+    intros d hd
+    exact compose.apply at tkL1zRootFactors(R, G, a), π, G, G, Ring.carrier(polynomialRing(R, {0})), d with πf, fam, hd
+  have r := finiteRingProduct.reindex at G, G, Ring.carrier(polynomialRing(R, {0})), Ring.add(polynomialRing(R, {0})), Ring.zero(polynomialRing(R, {0})), Ring.neg(polynomialRing(R, {0})), Ring.mul(polynomialRing(R, {0})), Ring.one(polynomialRing(R, {0})), compose(tkL1zRootFactors(R, G, a), π, G, G, Ring.carrier(polynomialRing(R, {0}))), tkL1zRootFactors(R, G, a), π with pp, finite, vf, fam, bijective, values
+  unfold tkL1zRootPoly
+  rw m
+  exact r
+
+-- Evaluating ∏_σ (X − σ(a)) through f : R → F at y gives ∏_σ (y − f(σ(a))).
+theorem tkL1z.rootPoly.eval (R F f G a y : Set)
+  requires comm : CommRing(R)
+  requires target : CommRing(F)
+  requires hom : f : R →+* F
+  requires finite : Finite(G)
+  requires points : ∀ σ ∈ G, σ(a) ∈ Ring.carrier(R)
+  requires value : y ∈ Ring.carrier(F)
+  shows polyEval2(R, F, f, y, tkL1zRootPoly(R, G, a)) =
+    finiteRingProduct(G, Ring.carrier(F), Ring.add(F), Ring.zero(F), Ring.neg(F),
+      Ring.mul(F), Ring.one(F), tkL1zRootValues(F, f, G, a, y))
+proof
+  have polys := polynomialRing.comm_ring at R, {0} with comm
+  have pr := CommRing.to_ring with polys
+  have pp := CommRing.parts with polys
+  have fp := CommRing.parts with target
+  have fam := tkL1zRootFactors.function at R, G, a with comm, points
+  have fpoints : ∀ σ ∈ G, f(σ(a)) ∈ Ring.carrier(F)
+    intros σ hσ
+    exact RingHom.map_mem at f, R, F, σ(a) with hom, (points with σ, hσ)
+  have vals := tkL1zRootValues.function at F, f, G, a, y with target, fpoints, value
+  have evH := polyEval2.hom at R, F, f, y with comm, polys, target, hom, value
+  have evP := RingHom.parts with evH
+  have xIn := X.mem at R, {0}, 0 with comm
+  have entries : ∀ σ ∈ G, tkL1zRootValues(F, f, G, a, y)(σ) = evaluationHom(R, F, {0}, f, constantFunction({0}, Ring.carrier(F), y))(tkL1zRootFactors(R, G, a)(σ))
+    intros σ hσ
+    have σa := points with σ, hσ
+    have cIn := polynomialConstant.mem at R, {0}, σ(a) with comm, σa
+    rw (tkL1zRootValues.value at F, f, G, a, y, σ with target, fpoints, value, hσ)
+    rw (tkL1zRootFactors.value at R, G, a, σ with comm, points, hσ)
+    unfold polyXSubC
+    rw (RingHom.map_sub at evaluationHom(R, F, {0}, f, constantFunction({0}, Ring.carrier(F), y)), polynomialRing(R, {0}), F, polyX(R), polyC(R, σ(a)) with evH)
+    have ex := polyEval2.X at R, F, f, y with comm, polys, target, hom, value
+    have ec := polyEval2.C at R, F, f, y, σ(a) with comm, polys, target, hom, value, σa
+    unfold polyEval2 at ex
+    unfold polyEval2 at ec
+    rw [ex, ec]
+  have m := finiteRingProduct.map at Ring.carrier(polynomialRing(R, {0})), Ring.add(polynomialRing(R, {0})), Ring.zero(polynomialRing(R, {0})), Ring.neg(polynomialRing(R, {0})), Ring.mul(polynomialRing(R, {0})), Ring.one(polynomialRing(R, {0})), Ring.carrier(F), Ring.add(F), Ring.zero(F), Ring.neg(F), Ring.mul(F), Ring.one(F), evaluationHom(R, F, {0}, f, constantFunction({0}, Ring.carrier(F), y)), G, tkL1zRootFactors(R, G, a), tkL1zRootValues(F, f, G, a, y) with pp, fp, evP, finite, fam, vals, entries
+  unfold polyEval2
+  unfold tkL1zRootPoly
+  exact m
+
+-- Algebra.IsInvariant.exists_smul_sub_pow_mem, for a finite set G of
+-- endomorphisms of R permuted by each of its members, with the
+-- identity among them, whose common fixed points are integers: modulo a
+-- prime w above p, some σ ∈ G has σ(a) ≡ a^p (∏_σ (X − σ(a)) has
+-- Frobenius-fixed coefficients mod w and a as a root).
+theorem tkL1z.invariant.exists_smul_sub_pow_mem (R w G a : Set) (p : Nat)
+  requires comm : CommRing(R)
+  requires ideal : Ideal(R, w)
+  requires domain : IntegralDomain(quotientRing(R, w))
+  requires pPrime : Prime(p)
+  requires above : natCast(R, p) ∈ w
+  requires finite : Finite(G)
+  requires homs : ∀ σ ∈ G, ∃ t, (t : R →+* R) ∧ (∀ x ∈ Ring.carrier(R), t(x) = σ(x))
+  requires unit : ∃ ι ∈ G, ∀ x ∈ Ring.carrier(R), ι(x) = x
+  requires permute : ∀ τ ∈ G, ∃ π, BijectiveBetween(π, G, G) ∧
+    (∀ σ ∈ G, ∀ x ∈ Ring.carrier(R), π(σ)(x) = τ(σ(x)))
+  requires integers : ∀ x ∈ Ring.carrier(R), (∀ τ ∈ G, τ(x) = x) →
+    (∃ n ∈ ℕ, ∃ m ∈ ℕ, x = Ring.sub(R, natCast(R, n), natCast(R, m)))
+  requires member : a ∈ Ring.carrier(R)
+  shows ∃ σ ∈ G, Ring.sub(R, σ(a), Ring.pow(R, a, p)) ∈ w
+proof
+  have ringR := CommRing.to_ring with comm
+  have polys := polynomialRing.comm_ring at R, {0} with comm
+  have pr := CommRing.to_ring with polys
+  have closedR : ∀ σ ∈ G, ∀ x ∈ Ring.carrier(R), σ(x) ∈ Ring.carrier(R)
+    intros σ hσ x hx
+    obtain ⟨t, tH, tE⟩ := homs with σ, hσ
+    rw ← (tE with x, hx)
+    exact RingHom.map_mem at t, R, R, x with tH, hx
+  have points : ∀ σ ∈ G, σ(a) ∈ Ring.carrier(R)
+    intros σ hσ
+    exact closedR with σ, hσ, a, member
+  have fIn := tkL1z.rootPoly.mem at R, G, a with comm, finite, points
+  -- the residue ring F = R/w, of characteristic p, and its Frobenius Φ
+  have qc := quotientRing.comm_ring at R, w with comm, ideal
+  have qr := CommRing.to_ring with qc
+  have mkH := quotientMk.hom at R, w with comm, ideal
+  have ncR : natCast(R, p) ∈ Ring.carrier(R) by typecheck
+  have nz : natCast(quotientRing(R, w), p) = Ring.zero(quotientRing(R, w))
+    rw ← (tkJ.hom_natCast at quotientMk(R, w), R, quotientRing(R, w), p with mkH)
+    exact (quotientMk.eq_zero_iff at R, w, natCast(R, p) with comm, ideal, ncR).backward with above
+  have charF := (CharP.iff_prime_eq_zero at quotientRing(R, w), p with qc, domain, pPrime).backward with nz
+  have fr := frobenius.hom at quotientRing(R, w), p with qc, charF, pPrime
+  have frobH := fr.left
+  have cH := RingHom.comp at quotientMk(R, w), frobenius(quotientRing(R, w), p), R, quotientRing(R, w), quotientRing(R, w) with comm, mkH, frobH
+  -- the coefficients of f = ∏_σ (X − σ(a)) are fixed by G, hence integers
+  have coeffFixed : ∀ k ∈ ℕ, ∀ τ ∈ G, τ(polyCoeff(tkL1zRootPoly(R, G, a), k)) = polyCoeff(tkL1zRootPoly(R, G, a), k)
+    intros k hk τ hτ
+    have kNat := nat.omega.backward with hk
+    obtain ⟨t, tH, tE⟩ := homs with τ, hτ
+    obtain ⟨π, bij, πE⟩ := permute with τ, hτ
+    have permutes : ∀ σ ∈ G, π(σ)(a) = t(σ(a))
+      intros σ hσ
+      rw (πE with σ, hσ, a, member)
+      rw (tE with σ(a), (points with σ, hσ))
+    have me := tkL1z.rootPoly.map_eq at R, G, a, t, π with comm, finite, points, tH, bij, permutes
+    have pc := polyMap.coeff at R, R, t, tkL1zRootPoly(R, G, a), k with comm, polys, comm, tH, fIn
+    rw me at pc
+    have cR := uni.coeff_mem at R, tkL1zRootPoly(R, G, a), k with comm, fIn
+    rw ← (tE with polyCoeff(tkL1zRootPoly(R, G, a), k), cR)
+    symm
+    exact pc
+  -- Φ ∘ ψ and ψ agree on the coefficients, so they map f to the same polynomial
+  have agree : ∀ k ∈ ℕ, polyCoeff(polyMap(R, quotientRing(R, w), compose(frobenius(quotientRing(R, w), p), quotientMk(R, w), Ring.carrier(R), Ring.carrier(quotientRing(R, w)), Ring.carrier(quotientRing(R, w))))(tkL1zRootPoly(R, G, a)), k) = polyCoeff(polyMap(R, quotientRing(R, w), quotientMk(R, w))(tkL1zRootPoly(R, G, a)), k)
+    intros k hk
+    have kNat := nat.omega.backward with hk
+    rw (polyMap.coeff at R, quotientRing(R, w), compose(frobenius(quotientRing(R, w), p), quotientMk(R, w), Ring.carrier(R), Ring.carrier(quotientRing(R, w)), Ring.carrier(quotientRing(R, w))), tkL1zRootPoly(R, G, a), k with comm, polys, qc, cH, fIn)
+    rw (polyMap.coeff at R, quotientRing(R, w), quotientMk(R, w), tkL1zRootPoly(R, G, a), k with comm, polys, qc, mkH, fIn)
+    have cR := uni.coeff_mem at R, tkL1zRootPoly(R, G, a), k with comm, fIn
+    obtain ⟨n, nN, m, mN, e⟩ := integers with polyCoeff(tkL1zRootPoly(R, G, a), k), cR, (coeffFixed with k, hk)
+    have nNat := nat.omega.backward with nN
+    have mNat := nat.omega.backward with mN
+    have nR : natCast(R, n) ∈ Ring.carrier(R) by typecheck
+    have mR : natCast(R, m) ∈ Ring.carrier(R) by typecheck
+    rw e
+    rw (RingHom.map_sub at compose(frobenius(quotientRing(R, w), p), quotientMk(R, w), Ring.carrier(R), Ring.carrier(quotientRing(R, w)), Ring.carrier(quotientRing(R, w))), R, quotientRing(R, w), natCast(R, n), natCast(R, m) with cH, nR, mR)
+    rw (RingHom.map_sub at quotientMk(R, w), R, quotientRing(R, w), natCast(R, n), natCast(R, m) with mkH, nR, mR)
+    rw (tkJ.hom_natCast at compose(frobenius(quotientRing(R, w), p), quotientMk(R, w), Ring.carrier(R), Ring.carrier(quotientRing(R, w)), Ring.carrier(quotientRing(R, w))), R, quotientRing(R, w), n with cH)
+    rw (tkJ.hom_natCast at compose(frobenius(quotientRing(R, w), p), quotientMk(R, w), Ring.carrier(R), Ring.carrier(quotientRing(R, w)), Ring.carrier(quotientRing(R, w))), R, quotientRing(R, w), m with cH)
+    rw (tkJ.hom_natCast at quotientMk(R, w), R, quotientRing(R, w), n with mkH)
+    rw (tkJ.hom_natCast at quotientMk(R, w), R, quotientRing(R, w), m with mkH)
+  have polysF := polynomialRing.comm_ring at quotientRing(R, w), {0} with qc
+  have mapC := polyMap.hom at R, quotientRing(R, w), compose(frobenius(quotientRing(R, w), p), quotientMk(R, w), Ring.carrier(R), Ring.carrier(quotientRing(R, w)), Ring.carrier(quotientRing(R, w))) with comm, polys, qc, cH
+  have mapM := polyMap.hom at R, quotientRing(R, w), quotientMk(R, w) with comm, polys, qc, mkH
+  have inC := RingHom.map_mem at polyMap(R, quotientRing(R, w), compose(frobenius(quotientRing(R, w), p), quotientMk(R, w), Ring.carrier(R), Ring.carrier(quotientRing(R, w)), Ring.carrier(quotientRing(R, w)))), polynomialRing(R, {0}), polynomialRing(quotientRing(R, w), {0}), tkL1zRootPoly(R, G, a) with mapC, fIn
+  have inM := RingHom.map_mem at polyMap(R, quotientRing(R, w), quotientMk(R, w)), polynomialRing(R, {0}), polynomialRing(quotientRing(R, w), {0}), tkL1zRootPoly(R, G, a) with mapM, fIn
+  have mapEq := polynomial.ext at quotientRing(R, w), polyMap(R, quotientRing(R, w), compose(frobenius(quotientRing(R, w), p), quotientMk(R, w), Ring.carrier(R), Ring.carrier(quotientRing(R, w)), Ring.carrier(quotientRing(R, w))))(tkL1zRootPoly(R, G, a)), polyMap(R, quotientRing(R, w), quotientMk(R, w))(tkL1zRootPoly(R, G, a)) with qc, polysF, inC, inM, agree
+  -- f(ψ(a)) = 0 through the identity factor
+  have t0F := RingHom.map_mem at quotientMk(R, w), R, quotientRing(R, w), a with mkH, member
+  have fpoints : ∀ σ ∈ G, quotientMk(R, w)(σ(a)) ∈ Ring.carrier(quotientRing(R, w))
+    intros σ hσ
+    exact RingHom.map_mem at quotientMk(R, w), R, quotientRing(R, w), σ(a) with mkH, (points with σ, hσ)
+  have fp := CommRing.parts with qc
+  obtain ⟨ι, ιG, ιE⟩ := unit
+  have vals0 := tkL1zRootValues.function at quotientRing(R, w), quotientMk(R, w), G, a, quotientMk(R, w)(a) with qc, fpoints, t0F
+  have vanish : tkL1zRootValues(quotientRing(R, w), quotientMk(R, w), G, a, quotientMk(R, w)(a))(ι) = Ring.zero(quotientRing(R, w))
+    rw (tkL1zRootValues.value at quotientRing(R, w), quotientMk(R, w), G, a, quotientMk(R, w)(a), ι with qc, fpoints, t0F, ιG)
+    rw (ιE with a, member)
+    ring
+  have E0 := tkL1z.rootPoly.eval at R, quotientRing(R, w), quotientMk(R, w), G, a, quotientMk(R, w)(a) with comm, qc, mkH, finite, points, t0F
+  rw (finiteRingProduct.zero_of_factor at G, Ring.carrier(quotientRing(R, w)), Ring.add(quotientRing(R, w)), Ring.zero(quotientRing(R, w)), Ring.neg(quotientRing(R, w)), Ring.mul(quotientRing(R, w)), Ring.one(quotientRing(R, w)), tkL1zRootValues(quotientRing(R, w), quotientMk(R, w), G, a, quotientMk(R, w)(a)), ι with fp, finite, vals0, ιG, vanish) at E0
+  -- apply Φ: f(ψ(a)^p) = Φ(f(ψ(a))) = 0
+  have E1 := polyEval2.compose at R, quotientRing(R, w), quotientRing(R, w), quotientMk(R, w), frobenius(quotientRing(R, w), p), quotientMk(R, w)(a), tkL1zRootPoly(R, G, a) with comm, polys, qc, qc, mkH, frobH, t0F, fIn
+  rw E0 at E1
+  rw (RingHom.map_zero at frobenius(quotientRing(R, w), p), quotientRing(R, w), quotientRing(R, w) with frobH) at E1
+  have ΦtF := RingHom.map_mem at frobenius(quotientRing(R, w), p), quotientRing(R, w), quotientRing(R, w), quotientMk(R, w)(a) with frobH, t0F
+  rw (polyEval2.eq_eval_map at R, quotientRing(R, w), compose(frobenius(quotientRing(R, w), p), quotientMk(R, w), Ring.carrier(R), Ring.carrier(quotientRing(R, w)), Ring.carrier(quotientRing(R, w))), frobenius(quotientRing(R, w), p)(quotientMk(R, w)(a)), tkL1zRootPoly(R, G, a) with comm, polys, qc, cH, ΦtF, fIn) at E1
+  rw mapEq at E1
+  rw ← (polyEval2.eq_eval_map at R, quotientRing(R, w), quotientMk(R, w), frobenius(quotientRing(R, w), p)(quotientMk(R, w)(a)), tkL1zRootPoly(R, G, a) with comm, polys, qc, mkH, ΦtF, fIn) at E1
+  rw (tkL1z.rootPoly.eval at R, quotientRing(R, w), quotientMk(R, w), G, a, frobenius(quotientRing(R, w), p)(quotientMk(R, w)(a)) with comm, qc, mkH, finite, points, ΦtF) at E1
+  symm at E1
+  have vals1 := tkL1zRootValues.function at quotientRing(R, w), quotientMk(R, w), G, a, frobenius(quotientRing(R, w), p)(quotientMk(R, w)(a)) with qc, fpoints, ΦtF
+  obtain ⟨σ, hσ, z⟩ := tkL1z.finiteRingProduct.exists_zero at quotientRing(R, w), G, tkL1zRootValues(quotientRing(R, w), quotientMk(R, w), G, a, frobenius(quotientRing(R, w), p)(quotientMk(R, w)(a))) with domain, finite, vals1, E1
+  rw (tkL1zRootValues.value at quotientRing(R, w), quotientMk(R, w), G, a, frobenius(quotientRing(R, w), p)(quotientMk(R, w)(a)), σ with qc, fpoints, ΦtF, hσ) at z
+  rw (frobenius.apply at quotientRing(R, w), p, quotientMk(R, w)(a) with qc, t0F) at z
+  rw ← (tkJ.hom_pow at quotientMk(R, w), R, quotientRing(R, w), a, p with mkH, member) at z
+  -- back in R
+  have σa := points with σ, hσ
+  have apR : Ring.pow(R, a, p) ∈ Ring.carrier(R) by typecheck
+  have dR : Ring.sub(R, σ(a), Ring.pow(R, a, p)) ∈ Ring.carrier(R) by typecheck
+  refine ⟨σ, hσ, ?_⟩
+  apply (quotientMk.eq_zero_iff at R, w, Ring.sub(R, σ(a), Ring.pow(R, a, p)) with comm, ideal, dR).forward
+  rw (RingHom.map_sub at quotientMk(R, w), R, quotientRing(R, w), σ(a), Ring.pow(R, a, p) with mkH, σa, apR)
+  have u := fpoints with σ, hσ
+  have v := RingHom.map_mem at quotientMk(R, w), R, quotientRing(R, w), Ring.pow(R, a, p) with mkH, apR
+  have e : Ring.sub(quotientRing(R, w), quotientMk(R, w)(σ(a)), quotientMk(R, w)(Ring.pow(R, a, p))) = Ring.sub(quotientRing(R, w), Ring.zero(quotientRing(R, w)), Ring.sub(quotientRing(R, w), quotientMk(R, w)(Ring.pow(R, a, p)), quotientMk(R, w)(σ(a)))) by ring
+  rw e
+  rw z
+  ring
+
+-- IsGalois.mem_bot_iff_fixed with IsIntegrallyClosed ℤ (Galois fixed
+-- points and ℚ ∩ 𝓞_K = ℤ): an integer of a number field fixed by every
+-- complex embedding is a rational integer (otherwise its d ≥ 2 distinct
+-- conjugates are values σ(x)).
+theorem tkL1z.complexEmbeddings.fixed_integer (K x : Set)
+  requires field : Field(K)
+  requires numberField : NumberField(K)
+  requires member : x ∈ ringOfIntegers(K)
+  requires fixed : ∀ σ ∈ complexEmbeddings(K), σ(x) = x
+  shows ∃ n ∈ ℕ, ∃ m ∈ ℕ, x = Ring.sub(K, natCast(K, n), natCast(K, m))
+proof
+  have kc := Field.to_comm_ring at K with field
+  have nf := numberField
+  obtain ⟨_, cz, fd⟩ := nf
+  have qf := rationalRing.field
+  have qff := qf.left
+  have qcz := rationalRing.char_zero
+  have algK := rationalAlgebra.algebra at K with field, cz
+  have cField := complexRing.field
+  have cZero := tkF.complexRing.char_zero
+  have algC := rationalAlgebra.algebra at complexRing with cField, cZero
+  have baseK : Algebra.base(rationalAlgebra(K)) = rationalRing
+    unfold rationalAlgebra
+    rw Algebra.mk.base
+  have ringK : Algebra.ring(rationalAlgebra(K)) = K
+    unfold rationalAlgebra
+    rw Algebra.mk.ring
+  have mapK : Algebra.map(rationalAlgebra(K)) = ratCastMap(K)
+    unfold rationalAlgebra
+    rw Algebra.mk.map
+  have baseC : Algebra.base(rationalAlgebra(complexRing)) = rationalRing
+    unfold rationalAlgebra
+    rw Algebra.mk.base
+  have ringC : Algebra.ring(rationalAlgebra(complexRing)) = complexRing
+    unfold rationalAlgebra
+    rw Algebra.mk.ring
+  have mapC : Algebra.map(rationalAlgebra(complexRing)) = ratCastMap(complexRing)
+    unfold rationalAlgebra
+    rw Algebra.mk.map
+  have extK : FieldExtension(rationalAlgebra(K))
+    unfold FieldExtension
+    rw [baseK, ringK]
+    exact ⟨algK, qff, field⟩
+  have extC : FieldExtension(rationalAlgebra(complexRing))
+    unfold FieldExtension
+    rw [baseC, ringC]
+    exact ⟨algC, qff, cField⟩
+  have finK : FiniteExtension(rationalAlgebra(K))
+    unfold FiniteExtension
+    refine ⟨extK, ?_⟩
+    rw baseK
+    unfold rationalModule at fd
+    exact fd
+  have chz : ∀ n ∈ ℕ, 0 < n → ringNat(Ring.add(Algebra.base(rationalAlgebra(K))), Ring.zero(Algebra.base(rationalAlgebra(K))), Ring.one(Algebra.base(rationalAlgebra(K))), n) ≠ Ring.zero(Algebra.base(rationalAlgebra(K)))
+    intros n hn pos
+    rw baseK
+    have nNat := natural.member at n with hn
+    have ne : n ≠ 0
+      intro z
+      rw z at pos
+      exact (Less.irreflexive at (0:N)) with pos
+    have c := qcz
+    unfold CharZero at c
+    have cn := c with n, hn, ne
+    unfold natCast at cn
+    exact cn
+  have sepK := SeparableExtension.of_char_zero at rationalAlgebra(K) with finK, chz
+  have parts : IsAlgebraicallyClosed(Ring.carrier(complexRing), Ring.add(complexRing), Ring.zero(complexRing), Ring.neg(complexRing), Ring.mul(complexRing), Ring.one(complexRing))
+    rw [complexRing.carrierOf, complexRing.addOf, complexRing.zeroOf, complexRing.negOf, complexRing.mulOf, complexRing.oneOf]
+    exact complexes.algebraically_closed
+  have closed0 := AlgebraicallyClosed.of_projections at complexRing with cField, parts
+  have closed : AlgebraicallyClosed(Algebra.ring(rationalAlgebra(complexRing)))
+    rw ringC
+    exact closed0
+  have bases : Algebra.base(rationalAlgebra(complexRing)) = Algebra.base(rationalAlgebra(K))
+    rw [baseC, baseK]
+  have carK : algebraCarrier(rationalAlgebra(K)) = Ring.carrier(K)
+    unfold algebraCarrier
+    rw ringK
+  have carC : algebraCarrier(rationalAlgebra(complexRing)) = complexCarrier
+    unfold algebraCarrier
+    rw ringC
+    exact complexRing.carrierOf
+  -- every ℚ-algebra map K → ℂ is a complex embedding
+  have embed : ∀ f ∈ algebraHomSet(rationalAlgebra(K), rationalAlgebra(complexRing)), f ∈ complexEmbeddings(K)
+    intros f h
+    unfold algebraHomSet at h
+    obtain ⟨sp, ah⟩ := h
+    obtain ⟨_, _, _, rh, _⟩ := ah
+    rw [carK, carC] at sp
+    rw [ringK, ringC] at rh
+    unfold complexEmbeddings
+    exact ⟨sp, rh⟩
+  have agree : ∀ f ∈ algebraHomSet(rationalAlgebra(K), rationalAlgebra(complexRing)), ∀ g ∈ algebraHomSet(rationalAlgebra(K), rationalAlgebra(complexRing)), f(x) = g(x)
+    intros f hf g hg
+    rw [(fixed with f, (embed with f, hf)), (fixed with g, (embed with g, hg))]
+  have sub := ringOfIntegers.subring at K with field, numberField
+  have ss := Subring.subset at K, ringOfIntegers(K) with sub
+  have xK := ss with x, member
+  have point : x ∈ algebraCarrier(rationalAlgebra(K))
+    rw carK
+    exact xK
+  obtain ⟨q, qIn, xq⟩ := tkL1aa.algebraHom.mem_bottom_of_agree at rationalAlgebra(K), rationalAlgebra(complexRing), x with finK, sepK, extC, bases, closed, point, agree
+  rw baseK at qIn
+  rw mapK at xq
+  have qQ : q ∈ ℚ
+    unfold rationalRing at qIn
+    rw Ring.mk.carrier at qIn
+    exact qIn
+  have member2 := member
+  rw xq at member2
+  obtain ⟨z, zZ, qz⟩ := (ringOfIntegers.ratCast_mem_iff at K, q with field, numberField, qQ).forward with member2
+  rw qz at xq
+  rw (ratCastMap.of_int at K, z with field, cz, zZ) at xq
+  -- z = ±k
+  have gS := intCastMap.ring_hom at K with kc
+  have cZ : Ring.carrier(integerRing) = ℤ by simp [integerRing, Ring.mk.carrier]
+  obtain ⟨k, kNat, sign⟩ := Integer.signed_natural at z
+  have kN : k ∈ ℕ by typecheck
+  have zN : (0:N) ∈ ℕ by typecheck
+  have kZ : integerOfNat(k) ∈ Ring.carrier(integerRing)
+    rw cZ
+    typecheck
+  have gk := intCastMap.of_nat at K, k with kc
+  have nkK : natCast(K, k) ∈ Ring.carrier(K)
+    rw ← gk
+    exact RingHom.map_mem with gS, kZ
+  have zero0 : natCast(K, 0) = Ring.zero(K)
+    unfold natCast
+    rw ringNat.zero
+  cases sign with pos | neg
+  . rw [pos, gk] at xq
+    refine ⟨k, kN, 0, zN, ?_⟩
+    rw [xq, zero0]
+    ring
+  . have e := integerOfNat.neg at k
+    have mn := RingHom.map_neg at intCastMap(K), integerRing, K, integerOfNat(k) with gS, kZ
+    have rn : Ring.neg(integerRing) = integerNeg by simp [integerRing, Ring.mk.neg]
+    have nn := integerNegValue.notation at integerOfNat(k)
+    rw [rn, nn, e] at mn
+    rw gk at mn
+    rw [neg, mn] at xq
+    refine ⟨0, zN, k, kN, ?_⟩
+    rw [xq, zero0]
+    ring
+
+-- σ ↦ τ ∘ σ on the complex embeddings of K, when each embedding maps K
+-- into itself.
+defgraph tkL1zLeftCompose (K τ : Set) (σ ∈ complexEmbeddings(K)) :
+    complexEmbeddings(K) :=
+  compose(τ, σ, Ring.carrier(K), Ring.carrier(K), complexCarrier)
+requires comm : CommRing(K)
+requires selfHoms : ∀ σ ∈ complexEmbeddings(K), RingHom(σ, K, K)
+requires embedding : τ ∈ complexEmbeddings(K)
+proof
+  exact tkF.complexEmbeddings.compose at K, K, σ, τ with comm, (selfHoms with σ, member), embedding
+
+-- Left composition by an embedding permutes the embeddings of a number
+-- field normal over ℚ.
+theorem tkL1z.complexEmbeddings.permute (K τ : Set)
+  requires field : Field(K)
+  requires numberField : NumberField(K)
+  requires selfHoms : ∀ σ ∈ complexEmbeddings(K), RingHom(σ, K, K)
+  requires embedding : τ ∈ complexEmbeddings(K)
+  shows ∃ π, BijectiveBetween(π, complexEmbeddings(K), complexEmbeddings(K)) ∧
+    (∀ σ ∈ complexEmbeddings(K), ∀ x ∈ Ring.carrier(K), π(σ)(x) = τ(σ(x)))
+proof
+  have kc := Field.to_comm_ring at K with field
+  have card := complexEmbeddings.card at K with field, numberField
+  have finite : Finite(complexEmbeddings(K))
+    exact ⟨numberFieldDegree(K), card⟩
+  have fn := tkL1zLeftCompose.function at K, τ with kc, selfHoms, embedding
+  have τF := tkF.complexEmbeddings.function at K, τ with embedding
+  have apps : ∀ σ ∈ complexEmbeddings(K), ∀ x ∈ Ring.carrier(K), tkL1zLeftCompose(K, τ)(σ)(x) = τ(σ(x))
+    intros σ hσ x hx
+    rw (tkL1zLeftCompose.value at K, τ, σ with kc, selfHoms, embedding, hσ)
+    have σh := selfHoms with σ, hσ
+    obtain ⟨_, _, σF, _⟩ := σh
+    exact compose.apply at τ, σ, Ring.carrier(K), Ring.carrier(K), complexCarrier, x with σF, τF, hx
+  have e0 := embedding
+  unfold complexEmbeddings at e0
+  obtain ⟨_, τhom⟩ := e0
+  have τinj := tkF.fieldHom.injective at K, complexRing, τ with field, complexRing.field, τhom
+  rw complexRing.carrierOf at τinj
+  have cancel : ∀ x ∈ complexEmbeddings(K), ∀ y ∈ complexEmbeddings(K), tkL1zLeftCompose(K, τ)(x) = tkL1zLeftCompose(K, τ)(y) → x = y
+    intros σ1 h1 σ2 h2 e
+    have f1 := tkF.complexEmbeddings.function at K, σ1 with h1
+    have f2 := tkF.complexEmbeddings.function at K, σ2 with h2
+    apply FunctionBetween.ext at σ1, σ2, Ring.carrier(K), complexCarrier with f1, f2
+    intros x hx
+    have a1 := apps with σ1, h1, x, hx
+    have a2 := apps with σ2, h2, x, hx
+    rw e at a1
+    rw a1 at a2
+    have m1 := RingHom.map_mem at σ1, K, K, x with (selfHoms with σ1, h1), hx
+    have m2 := RingHom.map_mem at σ2, K, K, x with (selfHoms with σ2, h2), hx
+    exact tkJ.injective_apply at τ, Ring.carrier(K), complexCarrier, σ1(x), σ2(x) with τinj, m1, m2, a2
+  have inj := Injective.of_pointwise at tkL1zLeftCompose(K, τ), complexEmbeddings(K), complexEmbeddings(K) with fn, cancel
+  have surj := tkJ.finite_injective_onto at tkL1zLeftCompose(K, τ), complexEmbeddings(K) with finite, inj
+  exact ⟨tkL1zLeftCompose(K, τ), ⟨inj, surj⟩, apps⟩
+
+-- The inclusion C ⊆ ℂ is a complex embedding of the field C.
+theorem tkL1z.complexEmbeddings.inclusion (C : Set)
+  requires sub : C ⊆ complexCarrier
+  requires numberField : NumberField(subringRing(complexRing, C))
+  shows identity(C) ∈ complexEmbeddings(subringRing(complexRing, C))
+proof
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  have kc := Field.to_comm_ring at subringRing(complexRing, C) with field
+  have cK := subringRing.carrierOf at complexRing, C
+  have cr := complexRing.comm_ring
+  have target := CommRing.parts with cr
+  have addition : IsMagma(Ring.carrier(complexRing), Ring.add(complexRing)) by simp [IsCommRing, IsRing, IsAbelianGroup, IsGroup, IsMonoid, IsSemigroup]
+  have multiplication : IsMagma(Ring.carrier(complexRing), Ring.mul(complexRing)) by simp [IsCommRing, IsRing, IsMonoid, IsSemigroup]
+  have bounded : C ⊆ Ring.carrier(complexRing)
+    rw complexRing.carrierOf
+    exact sub
+  have addK : Ring.add(subringRing(complexRing, C)) = restrict(Ring.add(complexRing), C × C) by simp [subringRing, Ring.mk.add]
+  have mulK : Ring.mul(subringRing(complexRing, C)) = restrict(Ring.mul(complexRing), C × C) by simp [subringRing, Ring.mk.mul]
+  have oneK : Ring.one(subringRing(complexRing, C)) = Ring.one(complexRing) by simp [subringRing, Ring.mk.one]
+  have idF : identity(C) : C → C := identity.function at C
+  have fnC : identity(C) : Ring.carrier(subringRing(complexRing, C)) → Ring.carrier(complexRing)
+    rw [cK, complexRing.carrierOf]
+    have vals : ∀ x ∈ C, identity(C)(x) ∈ complexCarrier
+      intros x hx
+      rw (identity.apply at x, C with hx)
+      exact sub with x, hx
+    exact FunctionBetween.codomain_of_values with idF, vals
+  have hom : RingHom(identity(C), subringRing(complexRing, C), complexRing)
+    apply RingHom.mk at identity(C), subringRing(complexRing, C), complexRing with kc, cr, fnC
+    . intros x hx y hy
+      have xC : x ∈ C by rw ← cK; exact hx
+      have yC : y ∈ C by rw ← cK; exact hy
+      have sK : call2(Ring.add(subringRing(complexRing, C)), x, y) ∈ Ring.carrier(subringRing(complexRing, C)) by typecheck
+      have sC : call2(Ring.add(subringRing(complexRing, C)), x, y) ∈ C
+        rw cK at sK
+        exact sK
+      rw (identity.apply at call2(Ring.add(subringRing(complexRing, C)), x, y), C with sC)
+      rw (identity.apply at x, C with xC)
+      rw (identity.apply at y, C with yC)
+      rw addK
+      exact restrictBinary.value_on_subset at Ring.carrier(complexRing), C, Ring.add(complexRing), x, y with addition, bounded, xC, yC
+    . intros x hx y hy
+      have xC : x ∈ C by rw ← cK; exact hx
+      have yC : y ∈ C by rw ← cK; exact hy
+      have sK : call2(Ring.mul(subringRing(complexRing, C)), x, y) ∈ Ring.carrier(subringRing(complexRing, C)) by typecheck
+      have sC : call2(Ring.mul(subringRing(complexRing, C)), x, y) ∈ C
+        rw cK at sK
+        exact sK
+      rw (identity.apply at call2(Ring.mul(subringRing(complexRing, C)), x, y), C with sC)
+      rw (identity.apply at x, C with xC)
+      rw (identity.apply at y, C with yC)
+      rw mulK
+      exact restrictBinary.value_on_subset at Ring.carrier(complexRing), C, Ring.mul(complexRing), x, y with multiplication, bounded, xC, yC
+    . have oK : Ring.one(subringRing(complexRing, C)) ∈ Ring.carrier(subringRing(complexRing, C)) by typecheck
+      have oC : Ring.one(subringRing(complexRing, C)) ∈ C
+        rw cK at oK
+        exact oK
+      rw (identity.apply at Ring.one(subringRing(complexRing, C)), C with oC)
+      exact oneK
+  have fn2 : identity(C) : Ring.carrier(subringRing(complexRing, C)) → complexCarrier
+    rw ← complexRing.carrierOf
+    exact fnC
+  have sp := functionSpace.mem_iff.backward with fn2
+  unfold complexEmbeddings
+  exact ⟨sp, hom⟩
+
+-- exists_smul_sub_pow_mem for a number field K whose complex embeddings
+-- map K into itself and include one fixing K pointwise.
+theorem tkL1z.frob.exists_smul_sub_pow_mem (K w a ι : Set) (p : Nat)
+  requires field : Field(K)
+  requires numberField : NumberField(K)
+  requires selfHoms : ∀ σ ∈ complexEmbeddings(K), RingHom(σ, K, K)
+  requires identityEmb : ι ∈ complexEmbeddings(K)
+  requires identityVal : ∀ x ∈ Ring.carrier(K), ι(x) = x
+  requires place : w ∈ finPlaces(K)
+  requires pPrime : Prime(p)
+  requires above : natCast(K, p) ∈ w
+  requires member : a ∈ ringOfIntegers(K)
+  shows ∃ σ ∈ complexEmbeddings(K), Ring.sub(K, σ(a), Ring.pow(K, a, p)) ∈ w
+proof
+  have kc := Field.to_comm_ring at K with field
+  have sub := ringOfIntegers.subring at K with field, numberField
+  have sc := subringRing.comm_ring at K, ringOfIntegers(K) with kc, sub
+  have scR : CommRing(ringOfIntegersRing(K))
+    unfold ringOfIntegersRing
+    exact sc
+  have ringR := CommRing.to_ring with scR
+  have cO := ringOfIntegersRing.carrier at K with field, numberField
+  have oK := sub.left
+  have prime : w ∈ heightOneSpectrum(ringOfIntegersRing(K))
+    have pl := place
+    unfold finPlaces at pl
+    exact pl
+  have ded := ringOfIntegers.dedekind at K with numberField
+  have mx := heightOneSpectrum.maximal at ringOfIntegersRing(K), w with ded, prime
+  obtain ⟨maxi, _⟩ := mx
+  have pr := prime
+  unfold heightOneSpectrum at pr
+  obtain ⟨_, pp, pnz⟩ := pr
+  have pp0 := pp
+  obtain ⟨proper, _⟩ := pp0
+  obtain ⟨wI, _⟩ := proper
+  have fieldF := (quotientRing.field_iff at ringOfIntegersRing(K), w with scR, wI).backward with maxi
+  have domainF := Field.domain at quotientRing(ringOfIntegersRing(K), w) with fieldF
+  -- the inclusion 𝓞_K → K
+  have inc0 := Subring.inclusion at K, ringOfIntegers(K) with kc, sub
+  have rr : ringOfIntegersRing(K) = subringRing(K, ringOfIntegers(K)) by unfold ringOfIntegersRing; rfl
+  rw ← rr at inc0
+  have powEq : ∀ x ∈ ringOfIntegers(K), Ring.pow(ringOfIntegersRing(K), x, p) = Ring.pow(K, x, p)
+    intros x hx
+    have xR : x ∈ Ring.carrier(ringOfIntegersRing(K)) by rw cO; exact hx
+    have h := tkJ.hom_pow at identity(ringOfIntegers(K)), ringOfIntegersRing(K), K, x, p with inc0, xR
+    have pR : Ring.pow(ringOfIntegersRing(K), x, p) ∈ Ring.carrier(ringOfIntegersRing(K)) by typecheck
+    rw cO at pR
+    rw (identity.apply at Ring.pow(ringOfIntegersRing(K), x, p), ringOfIntegers(K) with pR) at h
+    rw (identity.apply at x, ringOfIntegers(K) with hx) at h
+    exact h
+  have subEq : ∀ x ∈ ringOfIntegers(K), ∀ y ∈ ringOfIntegers(K), Ring.sub(ringOfIntegersRing(K), x, y) = Ring.sub(K, x, y)
+    intros x hx y hy
+    have xR : x ∈ Ring.carrier(ringOfIntegersRing(K)) by rw cO; exact hx
+    have yR : y ∈ Ring.carrier(ringOfIntegersRing(K)) by rw cO; exact hy
+    have h := RingHom.map_sub at identity(ringOfIntegers(K)), ringOfIntegersRing(K), K, x, y with inc0, xR, yR
+    have dR : Ring.sub(ringOfIntegersRing(K), x, y) ∈ Ring.carrier(ringOfIntegersRing(K)) by typecheck
+    rw cO at dR
+    rw (identity.apply at Ring.sub(ringOfIntegersRing(K), x, y), ringOfIntegers(K) with dR) at h
+    rw (identity.apply at x, ringOfIntegers(K) with hx) at h
+    rw (identity.apply at y, ringOfIntegers(K) with hy) at h
+    exact h
+  have natEq : ∀ k ∈ ℕ, natCast(ringOfIntegersRing(K), k) = natCast(K, k)
+    intros k hk
+    have kNat := nat.omega.backward with hk
+    have h := tkJ.hom_natCast at identity(ringOfIntegers(K)), ringOfIntegersRing(K), K, k with inc0
+    have nR : natCast(ringOfIntegersRing(K), k) ∈ Ring.carrier(ringOfIntegersRing(K)) by typecheck
+    rw cO at nR
+    rw (identity.apply at natCast(ringOfIntegersRing(K), k), ringOfIntegers(K) with nR) at h
+    exact h
+  -- the hypotheses of the invariant congruence
+  have card := complexEmbeddings.card at K with field, numberField
+  have finite : Finite(complexEmbeddings(K))
+    exact ⟨numberFieldDegree(K), card⟩
+  have closedO : ∀ σ ∈ complexEmbeddings(K), ∀ x ∈ ringOfIntegers(K), σ(x) ∈ ringOfIntegers(K)
+    intros σ hσ x hx
+    have hom := selfHoms with σ, hσ
+    exact ringOfIntegers.map_mem at K, K, σ, x with numberField, numberField, hom, hx
+  have homsR : ∀ σ ∈ complexEmbeddings(K), ∃ t, (t : ringOfIntegersRing(K) →+* ringOfIntegersRing(K)) ∧
+      (∀ x ∈ Ring.carrier(ringOfIntegersRing(K)), t(x) = σ(x))
+    intros σ hσ
+    have hom := selfHoms with σ, hσ
+    have hom0 := hom
+    obtain ⟨_, _, σF, _⟩ := hom0
+    have rh := tkF.ringOfIntegersMap.hom at K, K, σ with numberField, numberField, hom
+    have vals : ∀ x ∈ Ring.carrier(ringOfIntegersRing(K)), ringOfIntegersMap(σ, K)(x) = σ(x)
+      intros x hx
+      rw cO at hx
+      unfold ringOfIntegersMap
+      exact restrict.apply at σ, Ring.carrier(K), Ring.carrier(K), ringOfIntegers(K), ringOfIntegers(K), x with σF, oK, (closedO with σ, hσ), hx
+    exact ⟨ringOfIntegersMap(σ, K), rh, vals⟩
+  have unitR : ∃ ι2 ∈ complexEmbeddings(K), ∀ x ∈ Ring.carrier(ringOfIntegersRing(K)), ι2(x) = x
+    refine ⟨ι, identityEmb, ?_⟩
+    intros x hx
+    rw cO at hx
+    exact identityVal with x, (oK with x, hx)
+  have permuteR : ∀ τ ∈ complexEmbeddings(K), ∃ π, BijectiveBetween(π, complexEmbeddings(K), complexEmbeddings(K)) ∧
+      (∀ σ ∈ complexEmbeddings(K), ∀ x ∈ Ring.carrier(ringOfIntegersRing(K)), π(σ)(x) = τ(σ(x)))
+    intros τ hτ
+    obtain ⟨π, bij, apps⟩ := tkL1z.complexEmbeddings.permute at K, τ with field, numberField, selfHoms, hτ
+    refine ⟨π, bij, ?_⟩
+    intros σ hσ x hx
+    rw cO at hx
+    exact apps with σ, hσ, x, (oK with x, hx)
+  have integers : ∀ x ∈ Ring.carrier(ringOfIntegersRing(K)), (∀ τ ∈ complexEmbeddings(K), τ(x) = x) →
+      (∃ n ∈ ℕ, ∃ m ∈ ℕ, x = Ring.sub(ringOfIntegersRing(K), natCast(ringOfIntegersRing(K), n), natCast(ringOfIntegersRing(K), m)))
+    intros x hx fx
+    rw cO at hx
+    obtain ⟨n, nN, m, mN, e⟩ := tkL1z.complexEmbeddings.fixed_integer at K, x with field, numberField, hx, fx
+    refine ⟨n, nN, m, mN, ?_⟩
+    have nNat := nat.omega.backward with nN
+    have mNat := nat.omega.backward with mN
+    have nR : natCast(ringOfIntegersRing(K), n) ∈ Ring.carrier(ringOfIntegersRing(K)) by typecheck
+    have mR : natCast(ringOfIntegersRing(K), m) ∈ Ring.carrier(ringOfIntegersRing(K)) by typecheck
+    rw cO at nR
+    rw cO at mR
+    rw (subEq with natCast(ringOfIntegersRing(K), n), nR, natCast(ringOfIntegersRing(K), m), mR)
+    rw [(natEq with n, nN), (natEq with m, mN)]
+    exact e
+  have aboveR : natCast(ringOfIntegersRing(K), p) ∈ w
+    have pN : p ∈ ℕ by typecheck
+    rw (natEq with p, pN)
+    exact above
+  have aR : a ∈ Ring.carrier(ringOfIntegersRing(K)) by rw cO; exact member
+  obtain ⟨σ, hσ, mem⟩ := tkL1z.invariant.exists_smul_sub_pow_mem at ringOfIntegersRing(K), w, complexEmbeddings(K), a, p with scR, wI, domainF, pPrime, aboveR, finite, homsR, unitR, permuteR, integers, aR
+  refine ⟨σ, hσ, ?_⟩
+  have σa := closedO with σ, hσ, a, member
+  have apR : Ring.pow(ringOfIntegersRing(K), a, p) ∈ Ring.carrier(ringOfIntegersRing(K)) by typecheck
+  rw cO at apR
+  rw (subEq with σ(a), σa, Ring.pow(ringOfIntegersRing(K), a, p), apR) at mem
+  rw (powEq with a, member) at mem
+  exact mem
+
+
+section ArithFrobenius
+
+-- Helper: an embedding of a number field C ⊆ ℂ mapping C into itself is
+-- an endomorphism of the field.
+theorem tkL1y.embedding.self_hom (C σ : Set)
+  requires sub : C ⊆ complexCarrier
+  requires numberField : NumberField(subringRing(complexRing, C))
+  requires member : σ ∈ complexEmbeddings(subringRing(complexRing, C))
+  requires normal : ∀ x ∈ C, σ(x) ∈ C
+  shows RingHom(σ, subringRing(complexRing, C), subringRing(complexRing, C))
+proof
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  have kc := Field.to_comm_ring at subringRing(complexRing, C) with field
+  have cK := subringRing.carrierOf at complexRing, C
+  have m := member
+  unfold complexEmbeddings at m
+  obtain ⟨_, hom⟩ := m
+  have hom0 := hom
+  obtain ⟨_, _, fn, _⟩ := hom0
+  have fnC : σ : Ring.carrier(subringRing(complexRing, C)) → Ring.carrier(subringRing(complexRing, C))
+    rw cK
+    rw cK at fn
+    exact FunctionBetween.codomain_of_values with fn, normal
+  have cr := complexRing.comm_ring
+  have target := CommRing.parts with cr
+  have addition : IsMagma(Ring.carrier(complexRing), Ring.add(complexRing)) by simp [IsCommRing, IsRing, IsAbelianGroup, IsGroup, IsMonoid, IsSemigroup]
+  have multiplication : IsMagma(Ring.carrier(complexRing), Ring.mul(complexRing)) by simp [IsCommRing, IsRing, IsMonoid, IsSemigroup]
+  have bounded : C ⊆ Ring.carrier(complexRing)
+    rw complexRing.carrierOf
+    exact sub
+  have addK : Ring.add(subringRing(complexRing, C)) = restrict(Ring.add(complexRing), C × C) by simp [subringRing, Ring.mk.add]
+  have mulK : Ring.mul(subringRing(complexRing, C)) = restrict(Ring.mul(complexRing), C × C) by simp [subringRing, Ring.mk.mul]
+  have oneK : Ring.one(subringRing(complexRing, C)) = Ring.one(complexRing) by simp [subringRing, Ring.mk.one]
+  apply RingHom.mk at σ, subringRing(complexRing, C), subringRing(complexRing, C) with kc, kc, fnC
+  . intros x hx y hy
+    have xC : x ∈ C by rw ← cK; exact hx
+    have yC : y ∈ C by rw ← cK; exact hy
+    have σxC := normal with x, xC
+    have σyC := normal with y, yC
+    have h := RingHom.map_add at σ, subringRing(complexRing, C), complexRing, x, y with hom, hx, hy
+    rw h
+    rw addK
+    rw (restrictBinary.value_on_subset at Ring.carrier(complexRing), C, Ring.add(complexRing), σ(x), σ(y) with addition, bounded, σxC, σyC)
+  . intros x hx y hy
+    have xC : x ∈ C by rw ← cK; exact hx
+    have yC : y ∈ C by rw ← cK; exact hy
+    have σxC := normal with x, xC
+    have σyC := normal with y, yC
+    have h := RingHom.map_mul at σ, subringRing(complexRing, C), complexRing, x, y with hom, hx, hy
+    rw h
+    rw mulK
+    rw (restrictBinary.value_on_subset at Ring.carrier(complexRing), C, Ring.mul(complexRing), σ(x), σ(y) with multiplication, bounded, σxC, σyC)
+  . have h := RingHom.map_one with hom
+    rw h
+    rw oneK
+
+-- MulSemiringAction.charpoly (Algebra.IsInvariant): for an integer a of a
+-- number field K ⊆ ℂ normal over ℚ, f = ∏_σ (X − σ(a)) has coefficients
+-- in ℤ (they are Galois-invariant algebraic integers), so modulo a finite
+-- place w above p, ∏_σ (a^p − σ(a)) = f(a^p) ≡ f(a)^p = 0 and, w being
+-- prime, some σ has σ(a) ≡ a^p modulo w.
+theorem exists_smul_sub_pow_mem (C w a : Set) (p : Nat)
+  requires sub : C ⊆ complexCarrier
+  requires numberField : NumberField(subringRing(complexRing, C))
+  requires normal : ∀ σ ∈ complexEmbeddings(subringRing(complexRing, C)),
+    ∀ x ∈ C, σ(x) ∈ C
+  requires place : w ∈ finPlaces(subringRing(complexRing, C))
+  requires pPrime : Prime(p)
+  requires above : ringNat(Ring.add(subringRing(complexRing, C)),
+    Ring.zero(subringRing(complexRing, C)), Ring.one(subringRing(complexRing, C)), p) ∈ w
+  requires member : a ∈ ringOfIntegers(subringRing(complexRing, C))
+  shows ∃ σ ∈ complexEmbeddings(subringRing(complexRing, C)),
+    Ring.sub(subringRing(complexRing, C), σ(a),
+      Ring.pow(subringRing(complexRing, C), a, p)) ∈ w
+proof
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  have cK := subringRing.carrierOf at complexRing, C
+  have selfHoms : ∀ σ ∈ complexEmbeddings(subringRing(complexRing, C)), RingHom(σ, subringRing(complexRing, C), subringRing(complexRing, C))
+    intros σ hσ
+    exact tkL1y.embedding.self_hom at C, σ with sub, numberField, hσ, (normal with σ, hσ)
+  have incl := tkL1z.complexEmbeddings.inclusion at C with sub, numberField
+  have vals : ∀ x ∈ Ring.carrier(subringRing(complexRing, C)), identity(C)(x) = x
+    intros x hx
+    rw cK at hx
+    exact identity.apply at x, C with hx
+  have aboveK : natCast(subringRing(complexRing, C), p) ∈ w
+    unfold natCast
+    exact above
+  exact tkL1z.frob.exists_smul_sub_pow_mem at subringRing(complexRing, C), w, a, identity(C), p with field, numberField, selfHoms, incl, vals, place, pPrime, aboveK, member
+
+-- exists_isArithFrobAt (Mathlib, Algebra.IsInvariant.exists_isArithFrobAt
+-- for Gal(K/ℚ) acting on 𝓞_K over ℤ): a number field K ⊆ ℂ normal over ℚ
+-- (every embedding K → ℂ maps K into K) has, at each finite place w above
+-- a rational prime p, an arithmetic Frobenius σ : σ(x) ≡ x^p modulo w for
+-- every integer x of K.
+theorem exists_isArithFrobAt (C w : Set) (p : Nat)
+  requires sub : C ⊆ complexCarrier
+  requires numberField : NumberField(subringRing(complexRing, C))
+  requires normal : ∀ σ ∈ complexEmbeddings(subringRing(complexRing, C)),
+    ∀ x ∈ C, σ(x) ∈ C
+  requires place : w ∈ finPlaces(subringRing(complexRing, C))
+  requires pPrime : Prime(p)
+  requires above : ringNat(Ring.add(subringRing(complexRing, C)),
+    Ring.zero(subringRing(complexRing, C)), Ring.one(subringRing(complexRing, C)), p) ∈ w
+  shows ∃ σ ∈ complexEmbeddings(subringRing(complexRing, C)),
+    ∀ x ∈ ringOfIntegers(subringRing(complexRing, C)),
+      Ring.sub(subringRing(complexRing, C), σ(x),
+        Ring.pow(subringRing(complexRing, C), x, p)) ∈ w
+proof
+  have nf := numberField
+  obtain ⟨field, _⟩ := nf
+  have card := complexEmbeddings.card at subringRing(complexRing, C) with field, numberField
+  have finite : Finite(complexEmbeddings(subringRing(complexRing, C)))
+    exact ⟨numberFieldDegree(subringRing(complexRing, C)), card⟩
+  have homs : ∀ σ ∈ complexEmbeddings(subringRing(complexRing, C)),
+      RingHom(σ, subringRing(complexRing, C), subringRing(complexRing, C))
+    intros σ hσ
+    exact tkL1y.embedding.self_hom at C, σ with sub, numberField, hσ, (normal with σ, hσ)
+  have frob : ∀ a ∈ ringOfIntegers(subringRing(complexRing, C)),
+      ∃ σ ∈ complexEmbeddings(subringRing(complexRing, C)),
+        Ring.sub(subringRing(complexRing, C), σ(a), Ring.pow(subringRing(complexRing, C), a, p)) ∈ w
+    intros a ha
+    exact exists_smul_sub_pow_mem at C, w, a, p with sub, numberField, normal, place, pPrime, above, ha
+  exact tkL1y.frob.of_forall_exists at subringRing(complexRing, C), w, complexEmbeddings(subringRing(complexRing, C)), p with field, numberField, finite, homs, place, pPrime, frob
+
+end ArithFrobenius

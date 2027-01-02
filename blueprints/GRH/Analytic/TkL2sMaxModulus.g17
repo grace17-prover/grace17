@@ -1,0 +1,1231 @@
+-- The maximum modulus principle on a closed rectangle, by the perturbed
+-- maximum argument: the mean value of a holomorphic function over a
+-- circle, the circle integral of w − a, and the fact that
+-- |g| + E|z|² (E > 0) has no maximum at the centre of a circle on which
+-- g is holomorphic. Helpers for the strip maximum modulus principle of
+-- GRH.Analytic.Background (Mathlib's
+-- Complex.norm_le_of_forall_mem_frontier_norm_le).
+-- Part of the GRH blueprint (layer 4, Lib/Analytic).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Analytic.TkL2sMaxModulus
+import GRH.Integral
+
+section TkL2sMaxModulus
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Path functions
+-- X ↦ c₁ f(X) + c₂ g(X) + e on ℝ.
+defgraph tkL2sPathCombo (f g c1 c2 e : Set) (X ∈ ℝ) : complexCarrier :=
+    ℂ[c1 * f(X) + c2 * g(X) + e]
+requires valuesF : ComplexValuedOn(f, ℝ)
+requires valuesG : ComplexValuedOn(g, ℝ)
+requires hc1 : c1 ∈ complexCarrier
+requires hc2 : c2 ∈ complexCarrier
+requires he : e ∈ complexCarrier
+proof
+  have fX := valuesF with X, member
+  have gX := valuesG with X, member
+  typecheck
+
+-- X ↦ c₁ f(X) + c₂ g(X) on ℝ.
+defgraph tkL2sPathPair (f g c1 c2 : Set) (X ∈ ℝ) : complexCarrier :=
+    ℂ[c1 * f(X) + c2 * g(X)]
+requires valuesF : ComplexValuedOn(f, ℝ)
+requires valuesG : ComplexValuedOn(g, ℝ)
+requires hc1 : c1 ∈ complexCarrier
+requires hc2 : c2 ∈ complexCarrier
+proof
+  have fX := valuesF with X, member
+  have gX := valuesG with X, member
+  typecheck
+
+-- The constant path X ↦ e.
+defgraph tkL2sPathConst (e : Set) (X ∈ ℝ) : complexCarrier := e
+requires he : e ∈ complexCarrier
+proof
+  exact he
+
+-- The perturbed modulus z ↦ |g(z)| + E |z|².
+defgraph tkL2sWeight (g : Set, E : Real) (z ∈ complexCarrier) : ℝ :=
+    R[complexAbs(g(z)) + E * (complexAbs(z) * complexAbs(z))]
+requires values : ComplexValuedOn(g, complexCarrier)
+proof
+  have gz := values with z, member
+  typecheck
+
+-- Section: Elementary facts
+theorem tkL2s.false_of_lt (A : Real)
+  requires less : A < A
+  shows ⊥
+proof
+  have irreflexive := realLess.irreflexive_on
+  have member : A ∈ ℝ by typecheck
+  exact irreflexive with A, member, less
+
+-- |z|² = (re z)² + (im z)².
+theorem tkL2s.abs_sq_parts (z : Set)
+  requires hz : z ∈ ℂ
+  shows R[complexAbs(z) * complexAbs(z)] =
+    R[complexRe(z) * complexRe(z) + complexIm(z) * complexIm(z)]
+proof
+  rw (complexAbs.square with hz)
+  have reZ := complexRe.real with hz
+  have imZ := complexIm.real with hz
+  have shape := complex.ext with hz
+  have pairNorm := complexNormSquared.pair at complexRe(z), complexIm(z)
+  rw ← shape at pairNorm
+  exact pairNorm
+
+-- Every z has a rotation c, |c| ≤ 1, with c z = |z|.
+theorem tkL2s.rotation (z : Set)
+  requires hz : z ∈ ℂ
+  shows ∃ c ∈ ℂ, complexAbs(c) ≤ (1:R) ∧
+    ℂ[c * z] = complexOfReal(complexAbs(z))
+proof
+  have cases : z = ℂ[0] ∨ z ≠ ℂ[0] by tauto
+  cases cases with zero | nonzero
+  . have one : ℂ[1] ∈ ℂ by typecheck
+    refine ⟨ℂ[1], one, ?_, ?_⟩
+    . rw complexAbs.one
+      exact realLe.reflexive
+    . rw [zero, complexAbs.zero]
+      rw complexOfReal.zero
+      ring
+  . have absReal : complexAbs(z) ∈ ℝ by typecheck
+    have inv := complexInv.member with hz
+    have c : ℂ[complexOfReal(complexAbs(z)) * complexInv(z)] ∈ ℂ by typecheck
+    refine ⟨ℂ[complexOfReal(complexAbs(z)) * complexInv(z)], c, ?_, ?_⟩
+    . have ofAbs : complexOfReal(complexAbs(z)) ∈ ℂ by typecheck
+      rw [(complexAbs.mul with ofAbs, inv),
+        complexAbs.of_real, (complexInv.abs with hz, nonzero)]
+      have nonneg := complexAbs.nonnegative with hz
+      rw (abs.of_nonnegative at complexAbs(z) with nonneg)
+      have absNonzero : complexAbs(z) ≠ R[0]
+        intro bad
+        have isZero := (complexAbs.zero_iff with hz).forward with bad
+        exact nonzero with isZero
+      rw (realDiv.mul_left at R[1], complexAbs(z) with absNonzero)
+      exact realLe.reflexive
+    . have cancel := complexInv.mul_cancel with hz, nonzero
+      have regroup : ℂ[(complexOfReal(complexAbs(z)) * complexInv(z)) * z] =
+          ℂ[complexOfReal(complexAbs(z)) * (z * complexInv(z))] by ring
+      rw [regroup, cancel]
+      ring
+
+-- Section: Circle integrals
+-- The circle through a + ρ e^(iθ) lies in the disk of radius s > ρ > 0.
+theorem tkL2s.circle.inside (a s ρ : Set)
+  requires ha : a ∈ ℂ
+  requires hρ : ρ ∈ ℝ
+  requires positive : R[0] < ρ
+  requires less : relates(realLess, ρ, s)
+  shows ∀ θ ∈ ℝ, circlePath(a, ρ)(θ) ∈ complexDisk(a, s)
+proof
+  intros θ hθ
+  have typedθ : Real(θ) by exact hθ
+  have point := circlePath.member at a, ρ, θ with ha, hρ
+  apply complexDisk.membership.backward
+  refine ⟨point, ?_⟩
+  rw (circlePath.abs at a, ρ, θ with ha, hρ)
+  have nonnegative : R[0] ≤ ρ by linarith
+  rw (abs.of_nonnegative at ρ with nonnegative)
+  exact less
+
+-- Gauss's mean value theorem: for g holomorphic on the disk of radius
+-- s about a and 0 < ρ < s, ∫₀^{2π} g(a + ρ e^(iθ)) dθ = 2π g(a).
+theorem tkL2s.circle.mean_value (g a s ρ : Set)
+  requires values : ComplexValuedOn(g, complexCarrier)
+  requires ha : a ∈ ℂ
+  requires hs : s ∈ ℝ
+  requires holomorphic : HolomorphicOn(g, complexDisk(a, s))
+  requires hρ : ρ ∈ ℝ
+  requires positive : R[0] < ρ
+  requires less : relates(realLess, ρ, s)
+  shows HasPathIntegral(circleValues(g, a, ρ, complexCarrier), R[0],
+    R[2 * realPi], ℂ[complexOfReal(R[2 * realPi]) * g(a)])
+proof
+  have zero : ℂ[a - a] = ℂ[0] by ring
+  have near : complexAbs(ℂ[a - a]) < ρ
+    rw [zero, complexAbs.zero]
+    exact positive
+  have formula := circleIntegral.cauchy_formula at g, a, s, ρ, a with values,
+    ha, hs, holomorphic, hρ, positive, less, ha, near
+  have isOpen := holomorphic.left
+  have continuousG := HolomorphicOn.continuous with holomorphic
+  obtain ⟨_, kernelContinuous, _, _⟩ := kernels.continuous at g, a, a,
+    complexDisk(a, s), (0:N), (0:N) with values, ha, ha, isOpen, continuousG
+  have insideDisk := tkL2s.circle.inside at a, s, ρ with ha, hρ, positive, less
+  have insideV := circlePath.inside_punctured at a, ρ, a, complexDisk(a, s)
+    with ha, hρ, ha, positive, near, insideDisk
+  have kernelValues : ComplexValuedOn(cauchyKernel(g, a), complexCarrier)
+    intros w hw
+    exact FunctionBetween.apply_closed with
+      (cauchyKernel.function with values, ha), hw
+  have spec := circleIntegral.spec with kernelValues, ha, hρ, kernelContinuous,
+    insideV
+  rw formula at spec
+  have insideC : ∀ θ ∈ ℝ, circlePath(a, ρ)(θ) ∈ complexCarrier
+    intros θ hθ
+    have typedθ : Real(θ) by exact hθ
+    exact circlePath.member with ha, hρ
+  have iMember := complexImaginaryUnit.member
+  have negI : ℂ[-complexImaginaryUnit] ∈ ℂ by typecheck
+  have pointwise : ∀ X ∈ ℝ, circleValues(g, a, ρ, complexCarrier)(X) =
+      ℂ[-complexImaginaryUnit *
+        circleIntegrand(cauchyKernel(g, a), a, ρ)(X)]
+    intros X hX
+    have typedX : Real(X) by exact hX
+    have point := insideC with X, hX
+    have gPoint := values with circlePath(a, ρ)(X), point
+    have difference : ℂ[circlePath(a, ρ)(X) - a] ∈ ℂ by typecheck
+    have nonzero : ℂ[circlePath(a, ρ)(X) - a] ≠ ℂ[0]
+      intro bad
+      have size := circlePath.abs at a, ρ, X with ha, hρ
+      rw [bad, complexAbs.zero] at size
+      have nonnegative : R[0] ≤ ρ by linarith
+      rw (abs.of_nonnegative at ρ with nonnegative) at size
+      linarith
+    have inv := complexInv.member with difference
+    have cancel := complexInv.mul_cancel with difference, nonzero
+    rw [(circleValues.value with values, ha, hρ, insideC, hX),
+      (circleIntegrand.value with kernelValues, ha, hρ, hX),
+      (cauchyKernel.value with values, ha, point)]
+    have regroup : ℂ[-complexImaginaryUnit * ((g(circlePath(a, ρ)(X)) *
+        complexInv(circlePath(a, ρ)(X) - a)) * (complexImaginaryUnit *
+        (circlePath(a, ρ)(X) - a)))] =
+        ℂ[(-complexImaginaryUnit * complexImaginaryUnit) *
+          (g(circlePath(a, ρ)(X)) * ((circlePath(a, ρ)(X) - a) *
+          complexInv(circlePath(a, ρ)(X) - a)))] by ring
+    rw [regroup, cancel]
+    have square := complexImaginaryUnit.square
+    have negSquare : ℂ[-complexImaginaryUnit * complexImaginaryUnit] = ℂ[1]
+      have s2 : ℂ[-complexImaginaryUnit * complexImaginaryUnit] =
+        ℂ[-(complexImaginaryUnit * complexImaginaryUnit)] by ring
+      rw [s2, square]
+      ring
+    rw negSquare
+    ring
+  have scaled := HasPathIntegral.scale with spec, negI, pointwise
+  obtain ⟨twoPi, _⟩ := twoPi.facts
+  have ofTwoPi : complexOfReal(R[2 * realPi]) ∈ ℂ by typecheck
+  have gA := values with a, ha
+  have result : ℂ[-complexImaginaryUnit * ((complexImaginaryUnit *
+      complexOfReal(R[2 * realPi])) * g(a))] =
+      ℂ[complexOfReal(R[2 * realPi]) * g(a)]
+    have regroup : ℂ[-complexImaginaryUnit * ((complexImaginaryUnit *
+        complexOfReal(R[2 * realPi])) * g(a))] =
+        ℂ[-(complexImaginaryUnit * complexImaginaryUnit) *
+          (complexOfReal(R[2 * realPi]) * g(a))] by ring
+    rw [regroup, complexImaginaryUnit.square]
+    ring
+  rwa result at scaled
+
+-- ∫₀^{2π} i (γ(θ) − a) dθ = ∮ 1 dw = 0.
+theorem tkL2s.circle.integral_one (a ρ : Set)
+  requires ha : a ∈ ℂ
+  requires hρ : ρ ∈ ℝ
+  shows HasPathIntegral(circleIntegrand(complexFunctionConst(ℂ[1], ℂ), a, ρ),
+    R[0], R[2 * realPi], ℂ[0])
+proof
+  have one : ℂ[1] ∈ ℂ by typecheck
+  have whole := ComplexOpen.whole
+  have sub := ComplexOpen.subset with whole
+  have valuesOne : ComplexValuedOn(complexFunctionConst(ℂ[1], ℂ), ℂ)
+    intros w hw
+    rw (complexFunctionConst.value with hw)
+    exact one
+  have holomorphicOne := HolomorphicOn.const with whole, one
+  have continuousOne := HolomorphicOn.continuous with holomorphicOne
+  have inside : ∀ θ ∈ ℝ, circlePath(a, ρ)(θ) ∈ ℂ
+    intros θ hθ
+    have typedθ : Real(θ) by exact hθ
+    exact circlePath.member with ha, hρ
+  have spec := circleIntegral.spec with valuesOne, ha, hρ, continuousOne,
+    inside
+  have absρ := abs.nonnegative at ρ
+  have radius : R[abs(ρ) + 1] ∈ ℝ by typecheck
+  have small : abs(ρ) < R[abs(ρ) + 1] by linarith
+  have diskOpen := complexDisk.open at a, R[abs(ρ) + 1] with ha, radius
+  have diskSub : complexDisk(a, R[abs(ρ) + 1]) ⊆ ℂ
+    intros w hw
+    obtain ⟨wIn, _⟩ := complexDisk.membership.forward with hw
+    exact wIn
+  have holomorphicDisk := HolomorphicOn.mono with holomorphicOne, diskOpen,
+    diskSub
+  have continuousDisk := HolomorphicOn.continuous with holomorphicDisk
+  have differentiable : ∀ w ∈ complexDisk(a, R[abs(ρ) + 1]), w ≠ a →
+      ComplexDifferentiableAt(complexFunctionConst(ℂ[1], ℂ),
+        complexDisk(a, R[abs(ρ) + 1]), w)
+    intros w hw ignored
+    obtain ⟨_, _, all⟩ := holomorphicDisk
+    exact all with w, hw
+  have vanish := circleIntegral.cauchy at complexFunctionConst(ℂ[1], ℂ), a,
+    R[abs(ρ) + 1], ρ, a with valuesOne, ha, radius, continuousDisk, ha,
+    differentiable, hρ, small
+  rwa vanish at spec
+
+-- re(conj(a) u) = re a re u + im a im u.
+theorem tkL2s.re_conj_mul (a u : Set)
+  requires ha : a ∈ ℂ
+  requires hu : u ∈ ℂ
+  shows complexRe(ℂ[complexConj(a) * u]) =
+    R[complexRe(a) * complexRe(u) + complexIm(a) * complexIm(u)]
+proof
+  have conj : complexConj(a) ∈ ℂ by typecheck
+  rw [(complexRe.mul with conj, hu), (complexConj.re with ha),
+    (complexConj.im with ha)]
+  ring
+
+-- Section: No interior maximum
+-- If |g| + E|z|² (E > 0) at a is at least its value on a circle about a
+-- inside a disk where g is holomorphic, the mean value over the circle
+-- gives 2π |g(a)| + 2π E ρ² ≤ 2π |g(a)|: impossible.
+theorem tkL2s.circle.no_max (g a s ρ : Set, E : Real)
+  requires values : ComplexValuedOn(g, complexCarrier)
+  requires ha : a ∈ ℂ
+  requires hs : s ∈ ℝ
+  requires holomorphic : HolomorphicOn(g, complexDisk(a, s))
+  requires hρ : ρ ∈ ℝ
+  requires positive : R[0] < ρ
+  requires less : relates(realLess, ρ, s)
+  requires positiveE : (0:R) < E
+  requires bound : ∀ θ ∈ ℝ, R[complexAbs(g(circlePath(a, ρ)(θ))) +
+    E * (complexAbs(circlePath(a, ρ)(θ)) * complexAbs(circlePath(a, ρ)(θ)))] ≤
+    R[complexAbs(g(a)) + E * (complexAbs(a) * complexAbs(a))]
+  shows ⊥
+proof
+  have mean := tkL2s.circle.mean_value with values, ha, hs, holomorphic, hρ,
+    positive, less
+  have lin := tkL2s.circle.integral_one at a, ρ with ha, hρ
+  have gA := values with a, ha
+  obtain ⟨c, hc, cSmall, cRot⟩ := tkL2s.rotation at g(a) with gA
+  have one : ℂ[1] ∈ ℂ by typecheck
+  have whole := ComplexOpen.whole
+  have valuesOne : ComplexValuedOn(complexFunctionConst(ℂ[1], ℂ), ℂ)
+    intros w hw
+    rw (complexFunctionConst.value with hw)
+    exact one
+  have insideC : ∀ θ ∈ ℝ, circlePath(a, ρ)(θ) ∈ complexCarrier
+    intros θ hθ
+    have typedθ : Real(θ) by exact hθ
+    exact circlePath.member with ha, hρ
+  have valuesK1 : ComplexValuedOn(circleValues(g, a, ρ, complexCarrier), ℝ)
+    intros X hX
+    exact FunctionBetween.apply_closed with
+      (circleValues.function with values, ha, hρ, insideC), hX
+  have valuesK0 : ComplexValuedOn(
+      circleIntegrand(complexFunctionConst(ℂ[1], ℂ), a, ρ), ℝ)
+    intros X hX
+    exact FunctionBetween.apply_closed with
+      (circleIntegrand.function with valuesOne, ha, hρ), hX
+  have iMember := complexImaginaryUnit.member
+  have conjA : complexConj(a) ∈ ℂ by typecheck
+  have hc2 : ℂ[-complexImaginaryUnit * (complexOfReal(R[2 * E]) *
+    complexConj(a))] ∈ ℂ by typecheck
+  have he : complexOfReal(R[E * (ρ * ρ)]) ∈ ℂ by typecheck
+  obtain ⟨twoPi, ordered⟩ := twoPi.facts
+  have formulaPair : ∀ X ∈ ℝ, tkL2sPathPair(
+      circleValues(g, a, ρ, complexCarrier),
+      circleIntegrand(complexFunctionConst(ℂ[1], ℂ), a, ρ), c,
+      ℂ[-complexImaginaryUnit * (complexOfReal(R[2 * E]) * complexConj(a))])(X) =
+      ℂ[c * circleValues(g, a, ρ, complexCarrier)(X) +
+        (-complexImaginaryUnit * (complexOfReal(R[2 * E]) * complexConj(a))) *
+        circleIntegrand(complexFunctionConst(ℂ[1], ℂ), a, ρ)(X)]
+    intros X hX
+    exact tkL2sPathPair.value with valuesK1, valuesK0, hc, hc2, hX
+  have pairIntegral := HasPathIntegral.combination with mean, lin, hc, hc2,
+    formulaPair
+  have formulaConst : ∀ X ∈ ℝ,
+      tkL2sPathConst(complexOfReal(R[E * (ρ * ρ)]))(X) =
+      complexOfReal(R[E * (ρ * ρ)])
+    intros X hX
+    exact tkL2sPathConst.value with he, hX
+  have constIntegral := HasPathIntegral.constant with he, ordered,
+    formulaConst
+  have valuesPair : ComplexValuedOn(tkL2sPathPair(
+      circleValues(g, a, ρ, complexCarrier),
+      circleIntegrand(complexFunctionConst(ℂ[1], ℂ), a, ρ), c,
+      ℂ[-complexImaginaryUnit * (complexOfReal(R[2 * E]) *
+        complexConj(a))]), ℝ)
+    intros X hX
+    exact FunctionBetween.apply_closed with
+      (tkL2sPathPair.function with valuesK1, valuesK0, hc, hc2), hX
+  have valuesConst : ComplexValuedOn(
+      tkL2sPathConst(complexOfReal(R[E * (ρ * ρ)])), ℝ)
+    intros X hX
+    exact FunctionBetween.apply_closed with
+      (tkL2sPathConst.function with he), hX
+  have formulaCombo : ∀ X ∈ ℝ, tkL2sPathCombo(
+      circleValues(g, a, ρ, complexCarrier),
+      circleIntegrand(complexFunctionConst(ℂ[1], ℂ), a, ρ), c,
+      ℂ[-complexImaginaryUnit * (complexOfReal(R[2 * E]) * complexConj(a))],
+      complexOfReal(R[E * (ρ * ρ)]))(X) =
+      ℂ[tkL2sPathPair(circleValues(g, a, ρ, complexCarrier),
+        circleIntegrand(complexFunctionConst(ℂ[1], ℂ), a, ρ), c,
+        ℂ[-complexImaginaryUnit * (complexOfReal(R[2 * E]) *
+          complexConj(a))])(X) +
+        tkL2sPathConst(complexOfReal(R[E * (ρ * ρ)]))(X)]
+    intros X hX
+    have k1 := valuesK1 with X, hX
+    have k0 := valuesK0 with X, hX
+    rw [(tkL2sPathCombo.value with valuesK1, valuesK0, hc, hc2, he, hX),
+      (formulaPair with X, hX), (formulaConst with X, hX)]
+  have total := HasPathIntegral.add with pairIntegral, constIntegral,
+    formulaCombo
+  obtain ⟨_, _, reIntegral, _⟩ := total
+  -- the real part of the integral
+  have absGA : complexAbs(g(a)) ∈ ℝ by typecheck
+  have ofTwoPi : complexOfReal(R[2 * realPi]) ∈ ℂ by typecheck
+  have integralValue : ℂ[(c * (complexOfReal(R[2 * realPi]) * g(a)) +
+      (-complexImaginaryUnit * (complexOfReal(R[2 * E]) * complexConj(a))) *
+      ℂ[0]) + complexOfReal(R[E * (ρ * ρ)]) *
+      complexOfReal(R[2 * realPi - 0])] =
+      complexOfReal(R[2 * realPi * complexAbs(g(a)) +
+        E * (ρ * ρ) * (2 * realPi - 0)])
+    have regroup : ℂ[(c * (complexOfReal(R[2 * realPi]) * g(a)) +
+        (-complexImaginaryUnit * (complexOfReal(R[2 * E]) *
+        complexConj(a))) * ℂ[0]) + complexOfReal(R[E * (ρ * ρ)]) *
+        complexOfReal(R[2 * realPi - 0])] =
+        ℂ[complexOfReal(R[2 * realPi]) * (c * g(a)) +
+          complexOfReal(R[E * (ρ * ρ)]) *
+          complexOfReal(R[2 * realPi - 0])] by ring
+    rw [regroup, cRot, ← complexOfReal.mul, ← complexOfReal.mul,
+      ← complexOfReal.add]
+  rw [integralValue, complexOfReal.re] at reIntegral
+  -- the pointwise bound
+  have pointBound : ∀ X ∈ closedInterval(R[0], R[2 * realPi]),
+      pathRe(tkL2sPathCombo(circleValues(g, a, ρ, complexCarrier),
+        circleIntegrand(complexFunctionConst(ℂ[1], ℂ), a, ρ), c,
+        ℂ[-complexImaginaryUnit * (complexOfReal(R[2 * E]) * complexConj(a))],
+        complexOfReal(R[E * (ρ * ρ)])))(X) ≤
+      constantFunction(ℝ, ℝ, complexAbs(g(a)))(X)
+    intros X hXInterval
+    have hX : X ∈ ℝ := closedInterval.subset_reals at R[0], R[2 * realPi]
+      with X, hXInterval
+    have typedX : Real(X) by exact hX
+    have absIn : complexAbs(g(a)) ∈ ℝ by typecheck
+    rw (constantFunction.apply at ℝ, ℝ, X, complexAbs(g(a)) with hX, absIn)
+    have valuesCombo : ComplexValuedOn(tkL2sPathCombo(
+        circleValues(g, a, ρ, complexCarrier),
+        circleIntegrand(complexFunctionConst(ℂ[1], ℂ), a, ρ), c,
+        ℂ[-complexImaginaryUnit * (complexOfReal(R[2 * E]) *
+          complexConj(a))], complexOfReal(R[E * (ρ * ρ)])), ℝ)
+      intros Y hY
+      exact FunctionBetween.apply_closed with
+        (tkL2sPathCombo.function with valuesK1, valuesK0, hc, hc2, he), hY
+    have point := insideC with X, hX
+    have gPoint := values with circlePath(a, ρ)(X), point
+    have u : ℂ[circlePath(a, ρ)(X) - a] ∈ ℂ by typecheck
+    rw [(pathRe.value with valuesCombo, hX),
+      (tkL2sPathCombo.value with valuesK1, valuesK0, hc, hc2, he, hX),
+      (circleValues.value with values, ha, hρ, insideC, hX),
+      (circleIntegrand.value with valuesOne, ha, hρ, hX),
+      (complexFunctionConst.value with one, point)]
+    have rewritten : ℂ[c * g(circlePath(a, ρ)(X)) +
+        (-complexImaginaryUnit * (complexOfReal(R[2 * E]) * complexConj(a))) *
+        (ℂ[1] * (complexImaginaryUnit * (circlePath(a, ρ)(X) - a))) +
+        complexOfReal(R[E * (ρ * ρ)])] =
+        ℂ[c * g(circlePath(a, ρ)(X)) + complexOfReal(R[2 * E]) *
+          (complexConj(a) * (circlePath(a, ρ)(X) - a)) +
+          complexOfReal(R[E * (ρ * ρ)])]
+      have regroup : ℂ[c * g(circlePath(a, ρ)(X)) +
+          (-complexImaginaryUnit * (complexOfReal(R[2 * E]) *
+          complexConj(a))) *
+          (ℂ[1] * (complexImaginaryUnit * (circlePath(a, ρ)(X) - a))) +
+          complexOfReal(R[E * (ρ * ρ)])] =
+          ℂ[c * g(circlePath(a, ρ)(X)) +
+            (-(complexImaginaryUnit * complexImaginaryUnit)) *
+            (complexOfReal(R[2 * E]) *
+            (complexConj(a) * (circlePath(a, ρ)(X) - a))) +
+            complexOfReal(R[E * (ρ * ρ)])] by ring
+      rw [regroup, complexImaginaryUnit.square]
+      ring
+    rw rewritten
+    have cg : ℂ[c * g(circlePath(a, ρ)(X))] ∈ ℂ by typecheck
+    have cu : ℂ[complexConj(a) * (circlePath(a, ρ)(X) - a)] ∈ ℂ by typecheck
+    have ofE : complexOfReal(R[2 * E]) ∈ ℂ by typecheck
+    have middle : ℂ[complexOfReal(R[2 * E]) *
+      (complexConj(a) * (circlePath(a, ρ)(X) - a))] ∈ ℂ by typecheck
+    have first : ℂ[c * g(circlePath(a, ρ)(X)) + complexOfReal(R[2 * E]) *
+      (complexConj(a) * (circlePath(a, ρ)(X) - a))] ∈ ℂ by typecheck
+    rw [(complexRe.add with first, he), (complexRe.add with cg, middle),
+      (complexRe.mul with ofE, cu), complexOfReal.re, complexOfReal.im,
+      (tkL2s.re_conj_mul with ha, u), complexOfReal.re]
+    -- |re(c g)| ≤ |c| |g|
+    have reCg := complexAbs.re_le with cg
+    have upperCg := abs.upper at complexRe(ℂ[c * g(circlePath(a, ρ)(X))])
+    rw (complexAbs.mul with hc, gPoint) at reCg
+    have absG := complexAbs.nonnegative with gPoint
+    have scaled := realLe.mul_right_of_nonnegative with cSmall, absG
+    -- |γ|² = |a + u|²
+    have sumEq : circlePath(a, ρ)(X) = ℂ[a + (circlePath(a, ρ)(X) - a)] by ring
+    have gammaSq := tkL2s.abs_sq_parts with point
+    have reSum : complexRe(circlePath(a, ρ)(X)) =
+        R[complexRe(a) + complexRe(ℂ[circlePath(a, ρ)(X) - a])]
+      have s1 := complexRe.add with ha, u
+      rw ← sumEq at s1
+      exact s1
+    have imSum : complexIm(circlePath(a, ρ)(X)) =
+        R[complexIm(a) + complexIm(ℂ[circlePath(a, ρ)(X) - a])]
+      have s1 := complexIm.add with ha, u
+      rw ← sumEq at s1
+      exact s1
+    rw [reSum, imSum] at gammaSq
+    have aSq := tkL2s.abs_sq_parts with ha
+    have uSq := tkL2s.abs_sq_parts with u
+    have uAbs := circlePath.abs at a, ρ, X with ha, hρ
+    have nonnegative : R[0] ≤ ρ by linarith
+    rw [uAbs, (abs.of_nonnegative at ρ with nonnegative)] at uSq
+    have b := bound with X, hX
+    rw [gammaSq, aSq] at b
+    rw uSq
+    have reU := complexRe.real with u
+    have imU := complexIm.real with u
+    have reA := complexRe.real with ha
+    have imA := complexIm.real with ha
+    have expand : R[E * ((complexRe(a) + complexRe(ℂ[circlePath(a, ρ)(X) - a])) *
+        (complexRe(a) + complexRe(ℂ[circlePath(a, ρ)(X) - a])) +
+        (complexIm(a) + complexIm(ℂ[circlePath(a, ρ)(X) - a])) *
+        (complexIm(a) + complexIm(ℂ[circlePath(a, ρ)(X) - a])))] =
+        R[E * (complexRe(a) * complexRe(a) + complexIm(a) * complexIm(a)) +
+          2 * E * (complexRe(a) * complexRe(ℂ[circlePath(a, ρ)(X) - a]) +
+            complexIm(a) * complexIm(ℂ[circlePath(a, ρ)(X) - a])) +
+          E * (complexRe(ℂ[circlePath(a, ρ)(X) - a]) *
+            complexRe(ℂ[circlePath(a, ρ)(X) - a]) +
+            complexIm(ℂ[circlePath(a, ρ)(X) - a]) *
+            complexIm(ℂ[circlePath(a, ρ)(X) - a]))] by ring
+    have one1 : R[1 * complexAbs(g(circlePath(a, ρ)(X)))] =
+      complexAbs(g(circlePath(a, ρ)(X))) by ring
+    rw one1 at scaled
+    have zero1 : R[2 * E * (complexRe(a) * complexRe(ℂ[circlePath(a, ρ)(X) - a]) +
+        complexIm(a) * complexIm(ℂ[circlePath(a, ρ)(X) - a])) - 0 *
+        complexIm(ℂ[complexConj(a) * (circlePath(a, ρ)(X) - a)])] =
+        R[2 * E * (complexRe(a) * complexRe(ℂ[circlePath(a, ρ)(X) - a]) +
+        complexIm(a) * complexIm(ℂ[circlePath(a, ρ)(X) - a]))] by ring
+    rw zero1
+    linarith
+  have absIn : complexAbs(g(a)) ∈ ℝ by typecheck
+  have constantIntegral := HasRiemannIntegral.constant at R[0],
+    R[2 * realPi], complexAbs(g(a)) with ordered
+  have compare := HasRiemannIntegral.mono with reIntegral, constantIntegral,
+    pointBound
+  unfold realSubValue at compare
+  -- 2π E ρ² > 0
+  have piPositive := realPi.positive
+  have widthPositive : R[0] < R[2 * realPi - 0] by linarith
+  have ρSq : R[0] < R[ρ * ρ]
+    have m := realLess.mul_left_of_positive at R[0], ρ, ρ with positive,
+      positive
+    have z : R[ρ * 0] = R[0] by ring
+    rw z at m
+    exact m
+  have eρ : R[0] < R[E * (ρ * ρ)]
+    have m := realLess.mul_left_of_positive at R[0], R[ρ * ρ], E with ρSq,
+      positiveE
+    have z : R[E * 0] = R[0] by ring
+    rw z at m
+    exact m
+  have product : R[0] < R[E * (ρ * ρ) * (2 * realPi - 0)]
+    have m := realLess.mul_left_of_positive at R[0], R[2 * realPi - 0],
+      R[E * (ρ * ρ)] with widthPositive, eρ
+    have z : R[E * (ρ * ρ) * 0] = R[0] by ring
+    rw z at m
+    exact m
+  have expandWidth : R[complexAbs(g(a)) * (2 * realPi - 0)] =
+    R[2 * realPi * complexAbs(g(a))] by ring
+  rw ← expandWidth at compare
+  have bad : R[0] < R[0] by linarith
+  exact tkL2s.false_of_lt with bad
+
+-- Section: The perturbed modulus on a compact set
+-- |A| < B from −B < A < B.
+theorem tkL2s.abs_lt (A B : Real)
+  requires lower : R[-B] < A
+  requires upper : A < B
+  shows abs(A) < B
+proof
+  have sign : A ≤ (0:R) ∨ (0:R) ≤ A
+    obtain s1 | s2 | s3 := realLess.trichotomy at A, R[0]
+    . left
+      exact realLess.implies_le with s1
+    . right
+      rw s2
+      exact realLe.reflexive
+    . right
+      exact realLess.implies_le with s3
+  cases sign with nonpositive | nonnegative
+  . rw (abs.of_nonpositive at A with nonpositive)
+    linarith
+  . rw (abs.of_nonnegative at A with nonnegative)
+    exact upper
+
+-- |x² − y²| ≤ d (2y + 1) for x, y ≥ 0 with |x − y| < d ≤ 1.
+theorem tkL2s.square_diff_le (X Y D : Real)
+  requires nonnegX : (0:R) ≤ X
+  requires nonnegY : (0:R) ≤ Y
+  requires close : abs(R[X - Y]) < D
+  requires small : D ≤ (1:R)
+  shows abs(R[X * X - Y * Y]) ≤ R[D * (2 * Y + 1)]
+proof
+  have up := abs.upper at R[X - Y]
+  have down := abs.upper_neg at R[X - Y]
+  have sumNonneg : (0:R) ≤ R[X + Y] by linarith
+  have sumLe : R[X + Y] ≤ R[2 * Y + 1] by linarith
+  have dNonneg : (0:R) ≤ D
+    have a := abs.nonnegative at R[X - Y]
+    linarith
+  have diffLe : R[X - Y] ≤ D by linarith
+  have negDiffLe : R[Y - X] ≤ D by linarith
+  have m1 := realLe.mul_right_of_nonnegative with diffLe, sumNonneg
+  have m2 := realLe.mul_right_of_nonnegative with negDiffLe, sumNonneg
+  have m3 := realLe.mul_left_of_nonnegative with sumLe, dNonneg
+  have e1 : R[(X - Y) * (X + Y)] = R[X * X - Y * Y] by ring
+  have e2 : R[(Y - X) * (X + Y)] = R[-(X * X - Y * Y)] by ring
+  rw e1 at m1
+  rw e2 at m2
+  apply abs.le_of_two_sided
+  . linarith
+  . linarith
+
+-- The perturbed modulus is continuous where g is.
+theorem tkL2s.weight.continuous (g V : Set, E : Real)
+  requires values : ComplexValuedOn(g, complexCarrier)
+  requires continuous : ComplexContinuousOn(g, V)
+  requires nonneg : (0:R) ≤ E
+  shows ∀ a ∈ V, ∀ e ∈ ℝ, (0:R) < e → ∃ d ∈ ℝ, (0:R) < d ∧
+    (∀ z ∈ V, complexAbs(ℂ[z - a]) < d →
+      abs(R[tkL2sWeight(g, E)(z) - tkL2sWeight(g, E)(a)]) < e)
+proof
+  intros a ha e he positive
+  obtain ⟨sub, _, close⟩ := continuous
+  have aC := sub with a, ha
+  have gA := values with a, aC
+  have halfE : R[e * realInvValue(2)] ∈ ℝ by typecheck
+  have twoPos : (0:R) < R[2] by linarith
+  have invTwo := realInvValue.positive at R[2] with twoPos
+  have halfPos : (0:R) < R[e * realInvValue(2)]
+    have m := realLess.mul_left_of_positive at R[0], realInvValue(R[2]), e
+      with invTwo, positive
+    have z : R[e * 0] = R[0] by ring
+    rw z at m
+    exact m
+  obtain ⟨d1, hd1, d1Pos, near1⟩ := close with a, ha,
+    R[e * realInvValue(2)], halfE, halfPos
+  have absA : complexAbs(a) ∈ ℝ by typecheck
+  have absANonneg := complexAbs.nonnegative with aC
+  have wPos : (0:R) < R[2 * (E * (2 * complexAbs(a) + 1) + 1)]
+    have q : (0:R) ≤ R[E * (2 * complexAbs(a) + 1)]
+      have inner : (0:R) ≤ R[2 * complexAbs(a) + 1] by linarith
+      have m := realLe.mul_left_of_nonnegative with inner, nonneg
+      have z : R[E * 0] = R[0] by ring
+      rw z at m
+      exact m
+    linarith
+  have wNe : R[2 * (E * (2 * complexAbs(a) + 1) + 1)] ≠ (0:R) by linarith
+  have invW := realInvValue.positive at
+    R[2 * (E * (2 * complexAbs(a) + 1) + 1)] with wPos
+  have d2Real : R[e * realInvValue(R[2 * (E * (2 * complexAbs(a) + 1) + 1)])]
+    ∈ ℝ by typecheck
+  have d2Pos : (0:R) <
+      R[e * realInvValue(R[2 * (E * (2 * complexAbs(a) + 1) + 1)])]
+    have m := realLess.mul_left_of_positive at R[0],
+      realInvValue(R[2 * (E * (2 * complexAbs(a) + 1) + 1)]), e
+      with invW, positive
+    have z : R[e * 0] = R[0] by ring
+    rw z at m
+    exact m
+  have oneReal : R[1] ∈ ℝ by typecheck
+  have onePos : (0:R) < R[1] by linarith
+  obtain ⟨d2, hd2, d2Pos2, d2One, d2Le⟩ := realRadius.common at R[1],
+    R[e * realInvValue(R[2 * (E * (2 * complexAbs(a) + 1) + 1)])]
+    with oneReal, d2Real, onePos, d2Pos
+  obtain ⟨d, hd, dPos, dLe1, dLe2⟩ := realRadius.common at d1, d2 with
+    hd1, hd2, d1Pos, d2Pos2
+  refine ⟨d, hd, dPos, ?_⟩
+  intros z hz near
+  have zC := sub with z, hz
+  have gZ := values with z, zC
+  have nearD1 : complexAbs(ℂ[z - a]) < d1 by linarith
+  have nearG := near1 with z, hz, nearD1
+  have reverseG := complexAbs.reverse_triangle with gZ, gA
+  have reverseZ := complexAbs.reverse_triangle with zC, aC
+  have absZNonneg := complexAbs.nonnegative with zC
+  have closeZ : abs(R[complexAbs(z) - complexAbs(a)]) < d2 by linarith
+  have squares := tkL2s.square_diff_le with absZNonneg, absANonneg, closeZ,
+    d2One
+  rw [(tkL2sWeight.value with values, zC), (tkL2sWeight.value with values, aC)]
+  -- E |x² − y²| ≤ E d₂ (2y + 1) ≤ e / 2
+  have scaled := realLe.mul_left_of_nonnegative with squares, nonneg
+  have qNonneg : (0:R) ≤ R[E * (2 * complexAbs(a) + 1)]
+    have inner : (0:R) ≤ R[2 * complexAbs(a) + 1] by linarith
+    have m := realLe.mul_left_of_nonnegative with inner, nonneg
+    have z0 : R[E * 0] = R[0] by ring
+    rw z0 at m
+    exact m
+  have qd := realLe.mul_left_of_nonnegative with d2Le, qNonneg
+  have cancel := realInvValue.mul_right at
+    R[2 * (E * (2 * complexAbs(a) + 1) + 1)] with wNe
+  have twoNe : R[2] ≠ (0:R) by linarith
+  have twoInv := realInvValue.mul_right at R[2] with twoNe
+  have d2Nonneg : (0:R) ≤ d2 by linarith
+  have extra : R[0] ≤ R[d2] by linarith
+  -- 2 (Q + 1) (e / W) = e, so Q (e / W) ≤ e / 2
+  have identity : R[2 * ((E * (2 * complexAbs(a) + 1)) * (e *
+      realInvValue(R[2 * (E * (2 * complexAbs(a) + 1) + 1)]))) +
+      2 * (e * realInvValue(R[2 * (E * (2 * complexAbs(a) + 1) + 1)]))] =
+      R[e * (R[2 * (E * (2 * complexAbs(a) + 1) + 1)] *
+        realInvValue(R[2 * (E * (2 * complexAbs(a) + 1) + 1)]))] by ring
+  rw cancel at identity
+  have halfId : R[2 * (e * realInvValue(2))] = R[e * (2 * realInvValue(2))]
+    by ring
+  rw twoInv at halfId
+  have regroup : R[E * (d2 * (2 * complexAbs(a) + 1))] =
+    R[(E * (2 * complexAbs(a) + 1)) * d2] by ring
+  rw regroup at scaled
+  have prodUp := abs.upper at R[complexAbs(g(z)) - complexAbs(g(a))]
+  have prodDown := abs.upper_neg at R[complexAbs(g(z)) - complexAbs(g(a))]
+  have sqUp := abs.upper at R[complexAbs(z) * complexAbs(z) -
+    complexAbs(a) * complexAbs(a)]
+  have sqDown := abs.upper_neg at R[complexAbs(z) * complexAbs(z) -
+    complexAbs(a) * complexAbs(a)]
+  have eSqUp := realLe.mul_left_of_nonnegative with sqUp, nonneg
+  have eSqDown := realLe.mul_left_of_nonnegative with sqDown, nonneg
+  have split : R[(complexAbs(g(z)) + E * (complexAbs(z) * complexAbs(z))) -
+      (complexAbs(g(a)) + E * (complexAbs(a) * complexAbs(a)))] =
+      R[(complexAbs(g(z)) - complexAbs(g(a))) +
+        E * (complexAbs(z) * complexAbs(z) - complexAbs(a) * complexAbs(a))]
+    by ring
+  have negE : R[E * -(complexAbs(z) * complexAbs(z) -
+      complexAbs(a) * complexAbs(a))] =
+      R[-(E * (complexAbs(z) * complexAbs(z) -
+        complexAbs(a) * complexAbs(a)))] by ring
+  rw negE at eSqDown
+  have gPart : abs(R[complexAbs(g(z)) - complexAbs(g(a))]) <
+    R[e * realInvValue(2)] by linarith
+  have ePart : R[E * abs(R[complexAbs(z) * complexAbs(z) -
+      complexAbs(a) * complexAbs(a)])] ≤
+      R[(E * (2 * complexAbs(a) + 1)) *
+        (e * realInvValue(R[2 * (E * (2 * complexAbs(a) + 1) + 1)]))]
+    by linarith
+  have qPart : R[(E * (2 * complexAbs(a) + 1)) *
+      (e * realInvValue(R[2 * (E * (2 * complexAbs(a) + 1) + 1)]))] <
+      R[e * realInvValue(2)] by linarith
+  have lowG : R[-(e * realInvValue(2))] <
+    R[complexAbs(g(z)) - complexAbs(g(a))] by linarith
+  have lowE : R[-(e * realInvValue(2))] <
+      R[E * (complexAbs(z) * complexAbs(z) - complexAbs(a) * complexAbs(a))]
+    by linarith
+  have highG : R[complexAbs(g(z)) - complexAbs(g(a))] <
+    R[e * realInvValue(2)] by linarith
+  have highE : R[E * (complexAbs(z) * complexAbs(z) -
+      complexAbs(a) * complexAbs(a))] < R[e * realInvValue(2)] by linarith
+  have halves : R[e * realInvValue(2) + e * realInvValue(2)] = e
+    have h2 : R[e * realInvValue(2) + e * realInvValue(2)] =
+      R[e * (2 * realInvValue(2))] by ring
+    rw [h2, twoInv]
+    ring
+  rw split
+  apply tkL2s.abs_lt
+  . linarith
+  . linarith
+
+-- Open sets on whose trace on K the function φ stays below its value at
+-- some point of K, and the families of them with one such point.
+def tkL2sBeatenOpens (φ K : Set) : Set :=
+  { W ∈ complexTopology | ∃ z ∈ K, ∀ y ∈ W, y ∈ K →
+      relates(realLess, φ(y), φ(z)) }
+
+def tkL2sBeatenFamilies (φ K C : Set) : Set :=
+  { G ∈ 𝒫(C) | ∃ z ∈ K, ∀ W ∈ G, ∀ y ∈ W, y ∈ K →
+      relates(realLess, φ(y), φ(z)) }
+
+theorem tkL2s.beaten.finite (φ K F b : Set)
+  requires hb : b ∈ K
+  requires real : ∀ z ∈ K, φ(z) ∈ ℝ
+  requires inside : F ⊆ tkL2sBeatenOpens(φ, K)
+  requires finite : Finite(F)
+  shows ∃ z ∈ K, ∀ W ∈ F, ∀ y ∈ W, y ∈ K → relates(realLess, φ(y), φ(z))
+proof
+  have base : ∅ ∈ tkL2sBeatenFamilies(φ, K, tkL2sBeatenOpens(φ, K))
+    apply tkL2sBeatenFamilies.membership.backward
+    refine ⟨(powerset.empty_member at tkL2sBeatenOpens(φ, K)), b, hb, ?_⟩
+    intros W hW
+    exfalso
+    exact empty.membership at W with hW
+  have step : ∀ G ⊆ tkL2sBeatenOpens(φ, K), Finite(G) →
+      ∀ W ∈ tkL2sBeatenOpens(φ, K), W ∉ G →
+      G ∈ tkL2sBeatenFamilies(φ, K, tkL2sBeatenOpens(φ, K)) →
+      G ∪ {W} ∈ tkL2sBeatenFamilies(φ, K, tkL2sBeatenOpens(φ, K))
+    intros G GInside finiteG W hW fresh GFamily
+    obtain ⟨_, z1, hz1, bounds1⟩ :=
+      tkL2sBeatenFamilies.membership.forward with GFamily
+    obtain ⟨_, z2, hz2, bounds2⟩ :=
+      tkL2sBeatenOpens.membership.forward with hW
+    have φ1 := real with z1, hz1
+    have φ2 := real with z2, hz2
+    have single := (singleton.subset_iff at W, tkL2sBeatenOpens(φ, K)).backward
+      with hW
+    have family := powerset.membership_iff.backward with
+      (union2.subset with GInside, single)
+    apply tkL2sBeatenFamilies.membership.backward
+    have order := realLess.trichotomy at φ(z1), φ(z2)
+    have larger : ∃ z ∈ K, relates(realLe, φ(z1), φ(z)) ∧
+        relates(realLe, φ(z2), φ(z))
+      obtain o1 | o2 | o3 := order
+      . refine ⟨z2, hz2, ?_, ?_⟩
+        . exact realLess.implies_le with o1
+        . exact realLe.reflexive
+      . refine ⟨z2, hz2, ?_, ?_⟩
+        . rw o2
+          exact realLe.reflexive
+        . exact realLe.reflexive
+      . refine ⟨z1, hz1, ?_, ?_⟩
+        . exact realLe.reflexive
+        . exact realLess.implies_le with o3
+    obtain ⟨z, hz, le1, le2⟩ := larger
+    have φz := real with z, hz
+    refine ⟨family, z, hz, ?_⟩
+    intros V hV y hy yK
+    have φy := real with y, yK
+    cases (union2.membership.forward with hV) with inG | isW
+    . have bound := bounds1 with V, inG, y, hy, yK
+      have b1 : (φ(y):R) < (φ(z1):R) by exact bound
+      have b2 : (φ(z1):R) ≤ (φ(z):R) by exact le1
+      have b3 : (φ(y):R) < (φ(z):R) by linarith
+      exact b3
+    . have same := singleton.membership.forward with isW
+      rw same at hy
+      have bound := bounds2 with y, hy, yK
+      have b1 : (φ(y):R) < (φ(z2):R) by exact bound
+      have b2 : (φ(z2):R) ≤ (φ(z):R) by exact le2
+      have b3 : (φ(y):R) < (φ(z):R) by linarith
+      exact b3
+  have all := Finite.induction at tkL2sBeatenOpens(φ, K),
+    tkL2sBeatenFamilies(φ, K, tkL2sBeatenOpens(φ, K)) with base, step
+  have member := all with F, inside, finite
+  obtain ⟨_, z, hz, bounds⟩ :=
+    tkL2sBeatenFamilies.membership.forward with member
+  exact ⟨z, hz, bounds⟩
+
+-- The extreme value theorem: a real function continuous on a nonempty
+-- compact set K attains its maximum there (Mathlib's
+-- IsCompact.exists_isMaxOn). Without a maximum, the open sets on which φ
+-- stays below one of its values cover K, and a finite subcover gives a
+-- point of K above every value of φ on K, itself included.
+theorem tkL2s.compact.exists_max (φ K b : Set)
+  requires compact : ComplexCompact(K)
+  requires hb : b ∈ K
+  requires real : ∀ z ∈ K, φ(z) ∈ ℝ
+  requires continuous : ∀ a ∈ K, ∀ e ∈ ℝ, (0:R) < e → ∃ d ∈ ℝ, (0:R) < d ∧
+    (∀ z ∈ K, complexAbs(ℂ[z - a]) < d →
+      abs(R[(φ(z):R) - (φ(a):R)]) < e)
+  shows ∃ a ∈ K, ∀ z ∈ K, relates(realLe, φ(z), φ(a))
+proof
+  have compactCopy := compact
+  unfold ComplexCompact at compactCopy
+  obtain ⟨kSub, _⟩ := compactCopy
+  by_contra noMax
+  have beaten : ∀ a ∈ K, ∃ z ∈ K, relates(realLess, φ(a), φ(z))
+    intros a ha
+    by_contra none
+    apply noMax
+    refine ⟨a, ha, ?_⟩
+    intros z hz
+    have φa := real with a, ha
+    have φz := real with z, hz
+    by_contra notLe
+    apply none
+    have strict := realLess.of_not_le with notLe
+    exact ⟨z, hz, strict⟩
+  have cover : OpenCover(complexTopology, K, tkL2sBeatenOpens(φ, K))
+    constructor
+    . intros W hW
+      have parts := tkL2sBeatenOpens.membership.forward with hW
+      exact parts.left
+    . intros a ha
+      have aMember := kSub with a, ha
+      obtain ⟨z, hz, less⟩ := beaten with a, ha
+      have φa := real with a, ha
+      have φz := real with z, hz
+      have lessR : (φ(a):R) < (φ(z):R) by exact less
+      have gapReal : R[(φ(z):R) - (φ(a):R)] ∈ ℝ by typecheck
+      have gapPos : (0:R) < R[(φ(z):R) - (φ(a):R)] by linarith
+      obtain ⟨d, hd, positive, near⟩ := continuous with a, ha,
+        R[(φ(z):R) - (φ(a):R)], gapReal, gapPos
+      have inner : complexDisk(a, d) ∈ tkL2sBeatenOpens(φ, K)
+        apply tkL2sBeatenOpens.membership.backward
+        refine ⟨(complexDisk.open with aMember, hd), z, hz, ?_⟩
+        intros y hy yK
+        obtain ⟨_, yNear⟩ := complexDisk.membership.forward with hy
+        have φy := real with y, yK
+        have small := near with y, yK, yNear
+        have up := abs.upper at R[(φ(y):R) - (φ(a):R)]
+        have result : (φ(y):R) < (φ(z):R) by linarith
+        exact result
+      have center := complexDisk.center with aMember, hd, positive
+      exact union.contains with center, inner
+  obtain ⟨F, FInside, finite, covers⟩ := IsCompact.subcover with compact,
+    cover
+  obtain ⟨z, hz, bounds⟩ := tkL2s.beaten.finite with hb, real, FInside,
+    finite
+  obtain ⟨W, hW, zW⟩ := union.membership.forward with (covers with z, hz)
+  have self := bounds with W, hW, z, zW, hz
+  have φz := real with z, hz
+  have selfR : (φ(z):R) < (φ(z):R) by exact self
+  exact tkL2s.false_of_lt with selfR
+
+-- Section: The rectangle
+-- The closed rectangle [A, B] × [−T, T] as a set of complex numbers.
+theorem tkL2s.rect.member (z : Set, A B T : Real)
+  requires hz : z ∈ ℂ
+  requires left : A ≤ complexRe(z)
+  requires right : complexRe(z) ≤ B
+  requires height : abs(complexIm(z)) ≤ T
+  shows z ∈ closedInterval(A, B) × closedInterval(R[-T], T)
+proof
+  have reZ := complexRe.real with hz
+  have imZ := complexIm.real with hz
+  have up := abs.upper at complexIm(z)
+  have down := abs.upper_neg at complexIm(z)
+  have inX : complexRe(z) ∈ closedInterval(A, B)
+    apply closedInterval.membership.backward
+    exact ⟨reZ, left, right⟩
+  have inY : complexIm(z) ∈ closedInterval(R[-T], T)
+    apply closedInterval.membership.backward
+    refine ⟨imZ, ?_, ?_⟩
+    . linarith
+    . linarith
+  have box := product.pair with inX, inY
+  rw ← (complex.ext with hz) at box
+  exact box
+
+theorem tkL2s.rect.parts (z : Set, A B T : Real)
+  requires member : z ∈ closedInterval(A, B) × closedInterval(R[-T], T)
+  shows z ∈ ℂ ∧ A ≤ complexRe(z) ∧ complexRe(z) ≤ B ∧
+    abs(complexIm(z)) ≤ T
+proof
+  obtain ⟨_, x, hx, y, hy, shape⟩ := product.membership.forward with member
+  obtain ⟨xR, left, right⟩ := closedInterval.membership.forward with hx
+  obtain ⟨yR, low, high⟩ := closedInterval.membership.forward with hy
+  have typedX : Real(x) by exact xR
+  have typedY : Real(y) by exact yR
+  have inC : z ∈ ℂ
+    rw shape
+    exact complexCarrier.pair at x, y
+  have reEq : complexRe(z) = x
+    rw shape
+    unfold complexRe
+    exact fst.pair at x, y
+  have imEq : complexIm(z) = y
+    rw shape
+    unfold complexIm
+    exact snd.pair at x, y
+  rw [reEq, imEq]
+  refine ⟨inC, left, right, ?_⟩
+  apply abs.le_of_two_sided
+  . linarith
+  . linarith
+
+theorem tkL2s.rect.compact (A B T : Real)
+  requires ordered : A ≤ B
+  requires height : (0:R) ≤ T
+  shows ComplexCompact(closedInterval(A, B) × closedInterval(R[-T], T))
+proof
+  have carrier : complexCarrier = ℝ × ℝ
+    unfold complexCarrier
+    rfl
+  have orderedY : R[-T] ≤ T by linarith
+  have rectangle := closedRectangle.compact with ordered, orderedY
+  unfold ComplexCompact
+  rw [carrier, complexTopology.eq_plane]
+  exact rectangle
+
+-- |z|² ≤ (|A| + |B|)² + T² on the rectangle.
+theorem tkL2s.rect.abs_sq_le (z : Set, A B T : Real)
+  requires hz : z ∈ ℂ
+  requires left : A ≤ complexRe(z)
+  requires right : complexRe(z) ≤ B
+  requires height : abs(complexIm(z)) ≤ T
+  shows R[complexAbs(z) * complexAbs(z)] ≤
+    R[(abs(A) + abs(B)) * (abs(A) + abs(B)) + T * T]
+proof
+  rw (tkL2s.abs_sq_parts with hz)
+  have reZ := complexRe.real with hz
+  have imZ := complexIm.real with hz
+  have a1 := abs.upper at A
+  have a2 := abs.upper_neg at A
+  have b1 := abs.upper at B
+  have b2 := abs.upper_neg at B
+  have i1 := abs.upper at complexIm(z)
+  have i2 := abs.upper_neg at complexIm(z)
+  have p1 : (0:R) ≤ R[abs(A) + abs(B) - complexRe(z)] by linarith
+  have p2 : R[0] ≤ R[abs(A) + abs(B) + complexRe(z)] by linarith
+  have q1 : (0:R) ≤ R[T - complexIm(z)] by linarith
+  have q2 : R[0] ≤ R[T + complexIm(z)] by linarith
+  have m1 := realLe.mul_left_of_nonnegative with p2, p1
+  have m2 := realLe.mul_left_of_nonnegative with q2, q1
+  have z1 : R[(abs(A) + abs(B) - complexRe(z)) * 0] = R[0] by ring
+  have z2 : R[(T - complexIm(z)) * 0] = R[0] by ring
+  rw z1 at m1
+  rw z2 at m2
+  have e1 : R[(abs(A) + abs(B) - complexRe(z)) *
+      (abs(A) + abs(B) + complexRe(z))] =
+      R[(abs(A) + abs(B)) * (abs(A) + abs(B)) -
+        complexRe(z) * complexRe(z)] by ring
+  have e2 : R[(T - complexIm(z)) * (T + complexIm(z))] =
+      R[T * T - complexIm(z) * complexIm(z)] by ring
+  rw e1 at m1
+  rw e2 at m2
+  linarith
+
+-- The maximum modulus principle on the rectangle A ≤ re z ≤ B,
+-- |im z| ≤ T: g holomorphic on an open U containing the open rectangle,
+-- continuous on a V containing the closed one, with |g| ≤ M on the
+-- boundary, has |g| ≤ M on the closed rectangle. For E > 0 the maximum
+-- of |g| + E|z|² over the rectangle is on the boundary, so
+-- |g(w)| ≤ M + E C for every E > 0.
+theorem tkL2s.rect.max_modulus (g U V w : Set, A B M T : Real)
+  requires values : ComplexValuedOn(g, complexCarrier)
+  requires holomorphic : HolomorphicOn(g, U)
+  requires interior : ∀ z ∈ ℂ, A < complexRe(z) → complexRe(z) < B →
+    abs(complexIm(z)) < T → z ∈ U
+  requires continuous : ComplexContinuousOn(g, V)
+  requires closure : ∀ z ∈ ℂ, A ≤ complexRe(z) → complexRe(z) ≤ B →
+    abs(complexIm(z)) ≤ T → z ∈ V
+  requires sides : ∀ z ∈ ℂ, A ≤ complexRe(z) → complexRe(z) ≤ B →
+    abs(complexIm(z)) ≤ T →
+    (complexRe(z) = A ∨ complexRe(z) = B ∨ abs(complexIm(z)) = T) →
+    complexAbs(g(z)) ≤ M
+  requires hw : w ∈ ℂ
+  requires wLeft : A ≤ complexRe(w)
+  requires wRight : complexRe(w) ≤ B
+  requires wHeight : abs(complexIm(w)) ≤ T
+  shows complexAbs(g(w)) ≤ M
+proof
+  have gW := values with w, hw
+  have absW : complexAbs(g(w)) ∈ ℝ by typecheck
+  by_contra notLe
+  have big := realLess.of_not_le with notLe
+  have ordered : A ≤ B by linarith
+  have imAbs := abs.nonnegative at complexIm(w)
+  have heightNonneg : (0:R) ≤ T by linarith
+  have compact := tkL2s.rect.compact with ordered, heightNonneg
+  have wK := tkL2s.rect.member with hw, wLeft, wRight, wHeight
+  -- the bound C on |z|² and the weight E
+  have cNonneg : (0:R) ≤ R[(abs(A) + abs(B)) * (abs(A) + abs(B)) + T * T]
+    have s := tkL2s.rect.abs_sq_le with hw, wLeft, wRight, wHeight
+    have n := complexAbs.nonnegative with hw
+    have m := realLe.mul_left_of_nonnegative with n, n
+    have z : R[complexAbs(w) * 0] = R[0] by ring
+    rw z at m
+    linarith
+  have cPos : (0:R) < R[2 * ((abs(A) + abs(B)) * (abs(A) + abs(B)) + T * T + 1)]
+    by linarith
+  have cNe : R[2 * ((abs(A) + abs(B)) * (abs(A) + abs(B)) + T * T + 1)] ≠ (0:R)
+    by linarith
+  have invC := realInvValue.positive at
+    R[2 * ((abs(A) + abs(B)) * (abs(A) + abs(B)) + T * T + 1)] with cPos
+  have gapPos : (0:R) < R[complexAbs(g(w)) - M] by linarith
+  have eReal : R[(complexAbs(g(w)) - M) * realInvValue(R[2 *
+    ((abs(A) + abs(B)) * (abs(A) + abs(B)) + T * T + 1)])] ∈ ℝ by typecheck
+  set E := R[(complexAbs(g(w)) - M) * realInvValue(R[2 *
+    ((abs(A) + abs(B)) * (abs(A) + abs(B)) + T * T + 1)])] with eEq
+  have eIn : E ∈ ℝ
+    rw eEq
+    exact eReal
+  have ePos : (0:R) < E
+    rw eEq
+    have m := realLess.mul_left_of_positive at R[0], realInvValue(R[2 *
+      ((abs(A) + abs(B)) * (abs(A) + abs(B)) + T * T + 1)]),
+      R[complexAbs(g(w)) - M] with invC, gapPos
+    have z : R[(complexAbs(g(w)) - M) * 0] = R[0] by ring
+    rw z at m
+    exact m
+  have eNonneg : (0:R) ≤ E by linarith
+  -- 2 E (C + 1) = |g(w)| − M
+  have eIdentity : R[2 * (E * ((abs(A) + abs(B)) * (abs(A) + abs(B)) +
+      T * T + 1))] = R[complexAbs(g(w)) - M]
+    rw eEq
+    have cancel := realInvValue.mul_right at R[2 * ((abs(A) + abs(B)) *
+      (abs(A) + abs(B)) + T * T + 1)] with cNe
+    have regroup : R[2 * ((complexAbs(g(w)) - M) * realInvValue(R[2 *
+        ((abs(A) + abs(B)) * (abs(A) + abs(B)) + T * T + 1)]) *
+        ((abs(A) + abs(B)) * (abs(A) + abs(B)) + T * T + 1))] =
+        R[(complexAbs(g(w)) - M) * (R[2 * ((abs(A) + abs(B)) *
+          (abs(A) + abs(B)) + T * T + 1)] * realInvValue(R[2 *
+          ((abs(A) + abs(B)) * (abs(A) + abs(B)) + T * T + 1)]))] by ring
+    rw [regroup, cancel]
+    ring
+  -- the maximum of the weight on the rectangle
+  have kSub : closedInterval(A, B) × closedInterval(R[-T], T) ⊆ V
+    intros z hz
+    obtain ⟨zC, l, r, h⟩ := tkL2s.rect.parts with hz
+    exact closure with z, zC, l, r, h
+  have continuousK := ComplexContinuousOn.mono with continuous, kSub
+  have weightContinuous := tkL2s.weight.continuous at g,
+    closedInterval(A, B) × closedInterval(R[-T], T), E with values,
+    continuousK, eNonneg
+  have weightReal : ∀ z ∈ closedInterval(A, B) × closedInterval(R[-T], T),
+      tkL2sWeight(g, E)(z) ∈ ℝ
+    intros z hz
+    obtain ⟨zC, _, _, _⟩ := tkL2s.rect.parts with hz
+    exact FunctionBetween.apply_closed with
+      (tkL2sWeight.function at g, E with values), zC
+  obtain ⟨z0, hz0, maximal⟩ := tkL2s.compact.exists_max at tkL2sWeight(g, E),
+    closedInterval(A, B) × closedInterval(R[-T], T), w with compact, wK,
+    weightReal, weightContinuous
+  obtain ⟨z0C, z0Left, z0Right, z0Height⟩ := tkL2s.rect.parts with hz0
+  have gZ0 := values with z0, z0C
+  have atW := maximal with w, wK
+  rw [(tkL2sWeight.value with values, hw),
+    (tkL2sWeight.value with values, z0C)] at atW
+  have wSqNonneg : (0:R) ≤ R[E * (complexAbs(w) * complexAbs(w))]
+    have n := complexAbs.nonnegative with hw
+    have m := realLe.mul_left_of_nonnegative with n, n
+    have z : R[complexAbs(w) * 0] = R[0] by ring
+    rw z at m
+    have m2 := realLe.mul_left_of_nonnegative with m, eNonneg
+    have z2 : R[E * 0] = R[0] by ring
+    rw z2 at m2
+    exact m2
+  have z0Sq := tkL2s.rect.abs_sq_le with z0C, z0Left, z0Right, z0Height
+  have z0Scaled := realLe.mul_left_of_nonnegative with z0Sq, eNonneg
+  -- on the boundary the weight is at most M + E C < |g(w)|
+  have boundaryCase : complexRe(z0) = A ∨ complexRe(z0) = B ∨
+      abs(complexIm(z0)) = T → ⊥
+    intro onBoundary
+    have gBound := sides with z0, z0C, z0Left, z0Right, z0Height, onBoundary
+    have n := complexAbs.nonnegative with z0C
+    have m := realLe.mul_left_of_nonnegative with n, n
+    have z : R[complexAbs(z0) * 0] = R[0] by ring
+    rw z at m
+    have m2 := realLe.mul_left_of_nonnegative with m, eNonneg
+    have z2 : R[E * 0] = R[0] by ring
+    rw z2 at m2
+    have eSplit : R[2 * (E * ((abs(A) + abs(B)) * (abs(A) + abs(B)) +
+        T * T + 1))] = R[2 * (E * ((abs(A) + abs(B)) * (abs(A) + abs(B)) +
+        T * T)) + 2 * E] by ring
+    rw eSplit at eIdentity
+    have bad : R[0] < R[0] by linarith
+    exact tkL2s.false_of_lt with bad
+  -- in the interior the weight has no maximum
+  have lowCases := realLess.trichotomy at A, complexRe(z0)
+  have highCases := realLess.trichotomy at complexRe(z0), B
+  have heightCases := realLess.trichotomy at abs(complexIm(z0)), T
+  have inside : A < complexRe(z0) ∧ complexRe(z0) < B ∧
+      abs(complexIm(z0)) < T
+    obtain l1 | l2 | l3 := lowCases
+    . obtain h1 | h2 | h3 := highCases
+      . obtain t1 | t2 | t3 := heightCases
+        . exact ⟨l1, h1, t1⟩
+        . exfalso
+          have onB : complexRe(z0) = A ∨ complexRe(z0) = B ∨
+              abs(complexIm(z0)) = T by
+            right
+            right
+            exact t2
+          exact boundaryCase with onB
+        . exfalso
+          linarith
+      . exfalso
+        have onB : complexRe(z0) = A ∨ complexRe(z0) = B ∨
+            abs(complexIm(z0)) = T by
+          right
+          left
+          exact h2
+        exact boundaryCase with onB
+      . exfalso
+        linarith
+    . exfalso
+      have onB : complexRe(z0) = A ∨ complexRe(z0) = B ∨
+          abs(complexIm(z0)) = T by
+        left
+        symm
+        exact l2
+      exact boundaryCase with onB
+    . exfalso
+      linarith
+  obtain ⟨inLeft, inRight, inHeight⟩ := inside
+  have reZ0 := complexRe.real with z0C
+  have imZ0 := complexIm.real with z0C
+  have r1Pos : (0:R) < R[complexRe(z0) - A] by linarith
+  have r2Pos : (0:R) < R[B - complexRe(z0)] by linarith
+  have r3Pos : (0:R) < R[T - abs(complexIm(z0))] by linarith
+  have r1Real : R[complexRe(z0) - A] ∈ ℝ by typecheck
+  have r2Real : R[B - complexRe(z0)] ∈ ℝ by typecheck
+  have r3Real : R[T - abs(complexIm(z0))] ∈ ℝ by typecheck
+  obtain ⟨r12, hr12, r12Pos, r12a, r12b⟩ := realRadius.common at
+    R[complexRe(z0) - A], R[B - complexRe(z0)] with r1Real, r2Real, r1Pos,
+    r2Pos
+  obtain ⟨r, hr, rPos, rA, rB⟩ := realRadius.common at r12,
+    R[T - abs(complexIm(z0))] with hr12, r3Real, r12Pos, r3Pos
+  -- the disk of radius r about z0 lies in U and in the rectangle
+  have diskInside : ∀ z ∈ complexDisk(z0, r), A < complexRe(z) ∧
+      complexRe(z) < B ∧ abs(complexIm(z)) < T
+    intros z hz
+    obtain ⟨zC, near⟩ := complexDisk.membership.forward with hz
+    obtain ⟨reClose, imClose⟩ := complexAbs.re_sub_le with z0C, zC
+    have reUp := abs.upper at R[complexRe(z) - complexRe(z0)]
+    have reDown := abs.upper_neg at R[complexRe(z) - complexRe(z0)]
+    have imUp := abs.upper at R[complexIm(z) - complexIm(z0)]
+    have imDown := abs.upper_neg at R[complexIm(z) - complexIm(z0)]
+    have imTri := abs.triangle at R[complexIm(z) - complexIm(z0)],
+      complexIm(z0)
+    have imSum : R[(complexIm(z) - complexIm(z0)) + complexIm(z0)] =
+      complexIm(z) by ring
+    rw imSum at imTri
+    refine ⟨?_, ?_, ?_⟩
+    . linarith
+    . linarith
+    . linarith
+  have diskOpen := complexDisk.open at z0, r with z0C, hr
+  have diskU : complexDisk(z0, r) ⊆ U
+    intros z hz
+    obtain ⟨zC, _⟩ := complexDisk.membership.forward with hz
+    obtain ⟨d1, d2, d3⟩ := diskInside with z, hz
+    exact interior with z, zC, d1, d2, d3
+  have holomorphicDisk := HolomorphicOn.mono with holomorphic, diskOpen, diskU
+  have ρReal : R[r * realInvValue(2)] ∈ ℝ by typecheck
+  have twoPos : (0:R) < R[2] by linarith
+  have invTwo := realInvValue.positive at R[2] with twoPos
+  have twoNe : R[2] ≠ (0:R) by linarith
+  have twoCancel := realInvValue.mul_right at R[2] with twoNe
+  have halfSum : R[r * realInvValue(2) + r * realInvValue(2)] = r
+    have e : R[r * realInvValue(2) + r * realInvValue(2)] =
+      R[r * (2 * realInvValue(2))] by ring
+    rw [e, twoCancel]
+    ring
+  have ρPos : (0:R) < R[r * realInvValue(2)]
+    have m := realLess.mul_left_of_positive at R[0], realInvValue(R[2]), r
+      with invTwo, rPos
+    have z : R[r * 0] = R[0] by ring
+    rw z at m
+    exact m
+  have ρLess : R[r * realInvValue(2)] < r by linarith
+  have circleDisk := tkL2s.circle.inside at z0, r, R[r * realInvValue(2)] with
+    z0C, ρReal, ρPos, ρLess
+  have circleBound : ∀ θ ∈ ℝ,
+      R[complexAbs(g(circlePath(z0, R[r * realInvValue(2)])(θ))) +
+      E * (complexAbs(circlePath(z0, R[r * realInvValue(2)])(θ)) *
+        complexAbs(circlePath(z0, R[r * realInvValue(2)])(θ)))] ≤
+      R[complexAbs(g(z0)) + E * (complexAbs(z0) * complexAbs(z0))]
+    intros θ hθ
+    have onDisk := circleDisk with θ, hθ
+    obtain ⟨pC, _⟩ := complexDisk.membership.forward with onDisk
+    obtain ⟨d1, d2, d3⟩ := diskInside with
+      circlePath(z0, R[r * realInvValue(2)])(θ), onDisk
+    have pK := tkL2s.rect.member with pC, (realLess.implies_le with d1),
+      (realLess.implies_le with d2), (realLess.implies_le with d3)
+    have m := maximal with circlePath(z0, R[r * realInvValue(2)])(θ), pK
+    rw [(tkL2sWeight.value with values, pC),
+      (tkL2sWeight.value with values, z0C)] at m
+    exact m
+  exact tkL2s.circle.no_max at g, z0, r, R[r * realInvValue(2)], E with
+    values, z0C, hr, holomorphicDisk, ρReal, ρPos, ρLess, ePos, circleBound
+
+end TkL2sMaxModulus

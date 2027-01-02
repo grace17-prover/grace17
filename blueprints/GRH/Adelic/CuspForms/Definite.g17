@@ -1,0 +1,220 @@
+-- Automorphic functions on the adelic unitary group G = G_∞ × G_f of a
+-- framed hermitian space, and their decay: the height, functions of rapid
+-- decay and of moderate growth, products and translates, integrability
+-- on Γ\G, the subrepresentation of rapidly decreasing automorphic
+-- functions, and rapid decay of continuous automorphic functions on
+-- definite groups, by compactness.
+-- Source: grh-compact/src/Lib/Adelic/CuspForms/Definite.lean
+-- (Space.one_le_height, Space.height_pos, Space.exists_height_le_mul,
+-- Space.exists_mul_height_pow_le, Space.IsRapid.bounded,
+-- Space.IsRapid.mul, Space.IsRapid.comp_mul_right,
+-- Space.IsRapid.integrable, Space.rapidFunctions,
+-- Space.isRapid_of_isCocompact, Space.IsAutomorphic.mem_rapidFunctions);
+-- with stand-ins for Lib/Adelic/Unitary/SpaceDefs.lean (G E s, Space.Γ),
+-- Lib/Adelic/Reduction/Defs.lean (Space.height, Space.IsRapid,
+-- Space.IsModerate, Space.IsAutomorphic, Space.quotMeasure) and
+-- Lib/Adelic/Transference/MassBasic.lean
+-- (Space.exists_isCompact_of_definite). Not yet stated:
+-- inf_le_firstMinimum_sum (first minima of an orthogonal sum).
+-- Encoding. The automorphic set-up of a space V = (s, J, x) is the record
+-- csGESpaceData of the group G = G_∞ × G_f (productGroup with
+-- gfGroup(E, n)), its topology, the group G_∞ with its topology and a
+-- bi-invariant Haar measure, the rational points Γ ⊆ G, a Haar measure μ
+-- of G, a cutoff β of Γ (so that the source's V.quotMeasure is
+-- csGEOrbitQuotMeasure(X, μ, β)) and the height g ↦ ht(g) = 1/λ₁(g), λ₁ the
+-- first minimum cut off at 1. The predicate csGEIsSpaceData records the
+-- properties of the source's construction that the statements use; the
+-- height facts of the source (one_le_height, exists_height_le_mul) are
+-- stated separately.
+-- Part of the GRH blueprint (layer 4, Lib/Adelic, stage S4).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Adelic.CuspForms.Definite
+import GRH.Adelic.QuotientMeasure.Unimodular
+
+section Definite
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: The automorphic set-up (stand-ins)
+-- STAND-IN for SpaceDefs.lean (G E s, Space.Γ, Space.ratEmbed) and
+-- Reduction/Defs.lean (Space.height, Space.quotMeasure): the record of
+-- the automorphic set-up of a space.
+structure csGESpaceData
+  | group space infGroup infSpace infHaar rat haar cutoff height : Set
+
+def csGEFinParts (D : Set) : Set := { snd(γ) | γ ∈ csGESpaceData.rat(D) }
+
+-- The properties used: G = G_∞ × G_f, Γ discrete with finite parts the
+-- rational points Γ_f of the space (E, Φ, n, s, J, x), μ a Haar measure,
+-- β a cutoff of Γ, the height a function G → ℝ.
+predicate csGEIsSpaceData (E Φ n s J x D : Set) :=
+  csGESpaceData.Data(D) ∧ AdelicSpace(E, Φ, n, s, J, x) ∧
+  csGESpaceData.group(D) = productGroup(csGESpaceData.infGroup(D), gfGroup(E, n)) ∧
+  csGESpaceData.space(D) = productSpace(csGESpaceData.infSpace(D), gfSpace(E, n)) ∧
+  LocallyCompactGroup(csGESpaceData.infGroup(D), csGESpaceData.infSpace(D)) ∧
+  HaarMeasure(csGESpaceData.infGroup(D), csGESpaceData.infSpace(D), csGESpaceData.infHaar(D)) ∧
+  RightInvariant(csGESpaceData.infGroup(D), csGESpaceData.infSpace(D), csGESpaceData.infHaar(D)) ∧
+  csGELatticeSetting(csGESpaceData.group(D), csGESpaceData.space(D), csGESpaceData.haar(D),
+    csGESpaceData.rat(D)) ∧
+  csGEFinParts(D) = ratPointsFin(E, Φ, n, J, x) ∧
+  csGESubgroupCutoff(csGESpaceData.group(D), csGESpaceData.space(D), csGESpaceData.rat(D),
+    csGESpaceData.cutoff(D)) ∧
+  FunctionBetween(csGESpaceData.height(D), Group.carrier(csGESpaceData.group(D)), ℝ)
+
+-- The parts as one writes them.
+def autoGroup (D : Set) : Set := csGESpaceData.group(D)
+def autoPoints (D : Set) : Set := Group.carrier(csGESpaceData.group(D))
+def autoSpace (D : Set) : Set := csGESpaceData.space(D)
+def autoRat (D : Set) : Set := csGESpaceData.rat(D)
+def autoHeight (D g : Set) : Set := csGESpaceData.height(D)(g)
+def autoMul (D g h : Set) : Set := Group.mul(csGESpaceData.group(D))(g, h)
+
+-- STAND-IN for Reduction/Defs.lean, Space.quotMeasure: the quotient
+-- measure on Γ\G.
+def autoQuotMeasure (D : Set) : Set :=
+  csGEOrbitQuotMeasure(csGESpaceData.space(D), csGESpaceData.haar(D), csGESpaceData.cutoff(D))
+
+def autoIntegral (D F : Set) : Set :=
+  complexMeasureIntegral(borelSpace(autoSpace(D)), autoQuotMeasure(D), F)
+
+-- STAND-IN for Reduction/Defs.lean, Space.IsAutomorphic: F is continuous,
+-- left Γ-invariant and fixed on the right by an open subgroup of G_f.
+predicate csGEHasLevel (E n D F K : Set) :=
+  Subgroup(K, gfGroup(E, n)) ∧ K ∈ TopologicalSpace.opens(gfSpace(E, n)) ∧
+  ∀ g ∈ autoPoints(D), ∀ k ∈ K,
+    F(autoMul(D, g, (Group.one(csGESpaceData.infGroup(D)), k))) = F(g)
+
+predicate csGEAutoIsAutomorphic (E n D F : Set) :=
+  FunctionBetween(F, autoPoints(D), complexCarrier) ∧ F : autoSpace(D) ⇒ complexSpace ∧
+  csGEFixesLeft(autoGroup(D), autoRat(D), F) ∧ ∃ K, csGEHasLevel(E, n, D, F, K)
+
+-- STAND-IN for Reduction/Defs.lean, Space.IsRapid and Space.IsModerate:
+-- |F| ht^B is bounded for every B; |M| ≤ C ht^B for one B.
+predicate csGEAutoRapid (D F : Set) :=
+  ∀ B ∈ ℕ, ∃ C ∈ ℝ, ∀ g ∈ autoPoints(D),
+    RealLe(R[complexAbs(F(g)) * autoHeight(D, g) ^ B], C)
+
+predicate csGEAutoModerate (D M : Set) :=
+  ∃ C ∈ ℝ, ∃ B ∈ ℕ, ∀ g ∈ autoPoints(D), RealLe(complexAbs(M(g)), R[C * autoHeight(D, g) ^ B])
+
+-- Section: Heights
+-- Definite.lean, one_le_height and height_pos.
+theorem autoHeight.one_le (E Φ n s J x D g : Set)
+  requires data : csGEIsSpaceData(E, Φ, n, s, J, x, D)
+  requires hg : g ∈ autoPoints(D)
+  shows RealLe(realOne, autoHeight(D, g)) ∧ realZero < autoHeight(D, g)
+proof
+  sorry
+
+-- Definite.lean, exists_height_le_mul: for K ⊆ G compact some C ≥ 1 has
+-- ht(k) ≤ C ht(g) whenever g⁻¹ γ k ∈ K for a rational γ.
+theorem autoHeight.le_mul_of_compact (E Φ n s J x D K : Set)
+  requires data : csGEIsSpaceData(E, Φ, n, s, J, x, D)
+  requires sub : K ⊆ autoPoints(D)
+  requires compact : Compact(subspace(autoSpace(D), K))
+  shows ∃ C ∈ ℝ, RealLe(realOne, C) ∧ ∀ γ ∈ autoRat(D), ∀ g ∈ autoPoints(D),
+    ∀ k ∈ autoPoints(D),
+      autoMul(D, autoMul(D, Group.inv(autoGroup(D))(g), γ), k) ∈ K →
+      RealLe(autoHeight(D, k), R[C * autoHeight(D, g)])
+proof
+  sorry
+
+-- Definite.lean, exists_mul_height_pow_le: C ht(g)^B is bounded on the g
+-- with γg ∈ K for some rational γ.
+theorem autoHeight.pow_bounded (E Φ n s J x D K C : Set) (B : Nat)
+  requires data : csGEIsSpaceData(E, Φ, n, s, J, x, D)
+  requires sub : K ⊆ autoPoints(D)
+  requires compact : Compact(subspace(autoSpace(D), K))
+  requires hC : C ∈ ℝ
+  shows ∃ M ∈ ℝ, ∀ g ∈ autoPoints(D), ∀ γ ∈ autoRat(D), autoMul(D, γ, g) ∈ K →
+    RealLe(R[C * autoHeight(D, g) ^ B], M)
+proof
+  sorry
+
+-- Section: Rapid decay
+-- Definite.lean, IsRapid.bounded.
+theorem csGEAutoRapid.bounded (E Φ n s J x D F : Set)
+  requires data : csGEIsSpaceData(E, Φ, n, s, J, x, D)
+  requires rapid : csGEAutoRapid(D, F)
+  shows ∃ C ∈ ℝ, ∀ g ∈ autoPoints(D), RealLe(complexAbs(F(g)), C)
+proof
+  sorry
+
+-- Definite.lean, IsRapid.mul: rapid times moderate is rapid.
+theorem csGEAutoRapid.mul (E Φ n s J x D F M : Set)
+  requires data : csGEIsSpaceData(E, Φ, n, s, J, x, D)
+  requires rapid : csGEAutoRapid(D, F)
+  requires moderate : csGEAutoModerate(D, M)
+  shows csGEAutoRapid(D, complexMulOn(M, F, autoPoints(D)))
+proof
+  sorry
+
+-- Definite.lean, IsRapid.comp_mul_right: right translates of rapid
+-- functions are rapid.
+theorem csGEAutoRapid.translate (E Φ n s J x D F a : Set)
+  requires data : csGEIsSpaceData(E, Φ, n, s, J, x, D)
+  requires rapid : csGEAutoRapid(D, F)
+  requires ha : a ∈ autoPoints(D)
+  shows csGEAutoRapid(D, rightTranslateMap(autoGroup(D), F, a))
+proof
+  sorry
+
+-- Definite.lean, IsRapid.integrable: continuous rapid functions are
+-- integrable on Γ\G.
+theorem csGEAutoRapid.integrable (E Φ n s J x D F : Set)
+  requires data : csGEIsSpaceData(E, Φ, n, s, J, x, D)
+  requires rapid : csGEAutoRapid(D, F)
+  requires continuous : F : autoSpace(D) ⇒ complexSpace
+  shows ComplexIntegrable(borelSpace(autoSpace(D)), autoQuotMeasure(D), F)
+proof
+  sorry
+
+-- Definite.lean, Space.rapidFunctions: the rapidly decreasing automorphic
+-- functions, closed under linear combinations and right translation by
+-- G_f.
+def rapidFunctions (E n D : Set) : Set :=
+  { F ∈ functionSpace(autoPoints(D), complexCarrier) |
+    csGEAutoIsAutomorphic(E, n, D, F) ∧ csGEAutoRapid(D, F) }
+
+theorem rapidFunctions.subrepresentation (E Φ n s J x D F F2 c a : Set)
+  requires data : csGEIsSpaceData(E, Φ, n, s, J, x, D)
+  requires hF : F ∈ rapidFunctions(E, n, D)
+  requires hF2 : F2 ∈ rapidFunctions(E, n, D)
+  requires hc : c ∈ complexCarrier
+  requires ha : a ∈ gfMatrices(E, n)
+  shows complexAddOn(complexConstMulOn(c, F, autoPoints(D)), F2, autoPoints(D)) ∈
+      rapidFunctions(E, n, D) ∧
+    rightTranslateMap(autoGroup(D), F, (Group.one(csGESpaceData.infGroup(D)), a)) ∈
+      rapidFunctions(E, n, D)
+proof
+  sorry
+
+-- Definite.lean, isRapid_of_isCocompact: for Γ cocompact, continuous left
+-- Γ-invariant functions are rapid.
+theorem csGEAutoRapid.of_cocompact (E Φ n s J x D F : Set)
+  requires data : csGEIsSpaceData(E, Φ, n, s, J, x, D)
+  requires continuous : F : autoSpace(D) ⇒ complexSpace
+  requires values : FunctionBetween(F, autoPoints(D), complexCarrier)
+  requires invariant : csGEFixesLeft(autoGroup(D), autoRat(D), F)
+  requires cocompact : csGECocompact(autoGroup(D), autoSpace(D), autoRat(D))
+  shows csGEAutoRapid(D, F)
+proof
+  sorry
+
+-- Definite.lean, IsAutomorphic.mem_rapidFunctions (with
+-- MassBasic.lean, exists_isCompact_of_definite): on a definite space
+-- (all signs equal) Γ is cocompact and every automorphic function is
+-- rapidly decreasing.
+theorem csGEAutoIsAutomorphic.rapid_of_definite (E Φ n s J x D F : Set)
+  requires data : csGEIsSpaceData(E, Φ, n, s, J, x, D)
+  requires definite : ∀ i ∈ n, ∀ j ∈ n, s(i) = s(j)
+  requires automorphic : csGEAutoIsAutomorphic(E, n, D, F)
+  shows csGECocompact(autoGroup(D), autoSpace(D), autoRat(D)) ∧ F ∈ rapidFunctions(E, n, D)
+proof
+  sorry
+
+end Definite

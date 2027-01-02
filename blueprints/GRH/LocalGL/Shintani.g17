@@ -1,0 +1,2584 @@
+-- Shintani descent for GLₙ(F_q) with the lift named: semidirect products
+-- with a Galois group, class functions descending along a coset of a
+-- normal subgroup (root choices, conjugation counts and induction), the
+-- semidirect product GLₙ(k′) ⋊ Gal(k′/k), descent of a function on it to
+-- class functions over k and over k′, lifts of class functions by
+-- characters and their stability under the ring operations, the lift of
+-- the Brauer lift, of determinant characters and of Green's characters of
+-- labels in prime degree, and Galois equivariance of Green's characters.
+-- Source: grh-compact/src/Lib/LocalGL/Shintani/LabelCharacters.lean
+-- (DescendsOnCoset, conjCount, induceClassFn, IsRootChoice,
+-- induceClassFn_mem_virtualChars, exists_isRootChoice,
+-- IsIrrChar.extend_semidirect, IsRootChoice.classInner_eq_fibre_mean,
+-- galActionGL, GalSemidirect, HasFixedField, DescendsTo, HasCommonLift,
+-- Lift, Lift.exists_descendsTo, DescendsTo.iff_comp_inl_eq_evalGL,
+-- Lift.exists_lift_of_descendsTo, exists_descendsTo_of_gal_trivial,
+-- Lift.rankPart_of_descendsTo, Lift.lift_constOne, Lift.one,
+-- Lift.evalGL_mem_virtualChars, Lift.sub, Lift.mul, Lift.mulMu,
+-- Lift.rankPart_mulMu_mul_constOne, exists_lift_brauerLift,
+-- lift_labelChar_self), Lib/LocalGL/Shintani/ShintaniLifting.lean
+-- (evalGL_detChar, exists_isChar_descendsTo_labelChar, labelChar_gal_map,
+-- lift_detChar, fixed_eq_range_iff_ne_one, DescendsTo.card_mul_classInner,
+-- shintani_lift_labelChar).
+-- Not stated: the parabolic Frobenius reciprocity classInner_evalGL_prod
+-- and sum_evalGL_prod_eq_zero_iff (block homomorphisms of parabolic
+-- subgroups), exists_norm_char_semidirect, exists_isRootChoice_GL,
+-- exists_torus_induced_descendsTo, conjCount_conj,
+-- IsRootChoice.restrict_subgroup, IsRootChoice.descendsOnCoset_comp,
+-- DescendsOnCoset.induce, finMean_ite and simClassOf_leftMulMatrix.
+-- Encoding. A semidirect product N ⋊_α H of group records is the record
+-- on N.carrier × H.carrier with (n, h)(n′, h′) = (n α_h(n′), h h′). An
+-- extension k′/k of finite fields is a field extension record E (base k,
+-- ring k′); Gal(k′/k) is galoisGroup(E), acting on GLₙ(k′) entrywise. A
+-- field k₀ with an algebra map into k′ (the source's [Algebra k₀ k′]) is a
+-- field extension record E0 with ring k′; the trivial extension k′/k′ is
+-- selfExtension(E). The coefficient semiring Z is its image in ℂ, as in
+-- GRH.LocalGL.GroupChars.
+-- Part of the GRH blueprint (layer 4, Lib/LocalGL, stage S3).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.LocalGL.Shintani
+import GRH.LocalGL.Labels
+import Grace.Cumulus.Algebra.Group.Cyclic
+import GRH.General.Groups.VirtualCharacters
+
+section Shintani
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Semidirect products
+-- N ⋊_α H for an action α : H → Aut(N), α(h) a function on N.carrier.
+def semidirectMul (N H α : Set) : Set :=
+  { p ∈ ((Group.carrier(N) × Group.carrier(H)) × (Group.carrier(N) × Group.carrier(H))) ×
+      (Group.carrier(N) × Group.carrier(H)) |
+    snd(p) = (Group.mul(N)(fst(fst(fst(p))), α(snd(fst(fst(p))))(fst(snd(fst(p))))),
+      Group.mul(H)(snd(fst(fst(p))), snd(snd(fst(p))))) }
+
+def semidirectInv (N H α : Set) : Set :=
+  { p ∈ (Group.carrier(N) × Group.carrier(H)) × (Group.carrier(N) × Group.carrier(H)) |
+    snd(p) = (α(Group.inv(H)(snd(fst(p))))(Group.inv(N)(fst(fst(p)))),
+      Group.inv(H)(snd(fst(p)))) }
+
+def semidirectGroup (N H α : Set) : Set :=
+  Group.mk(Group.carrier(N) × Group.carrier(H), semidirectMul(N, H, α),
+    (Group.one(N), Group.one(H)), semidirectInv(N, H, α))
+
+-- α is an action of H on N by automorphisms.
+predicate GroupActionByAut (N H α : Set) :=
+  Group(N) ∧ Group(H) ∧ (α : Group.carrier(H) → functionSpace(Group.carrier(N), Group.carrier(N))) ∧
+  (∀ h ∈ Group.carrier(H), GroupHom(α(h), N, N) ∧ BijectiveBetween(α(h), Group.carrier(N),
+    Group.carrier(N))) ∧
+  (∀ h ∈ Group.carrier(H), ∀ h2 ∈ Group.carrier(H), ∀ x ∈ Group.carrier(N),
+    α(Group.mul(H)(h, h2))(x) = α(h)(α(h2)(x))) ∧
+  (∀ x ∈ Group.carrier(N), α(Group.one(H))(x) = x)
+
+-- Helpers (p2ah): a functional relation inside X × Y is read at its pairs.
+def p2ahDom (F X : Set) : Set := { a ∈ X | ∃ b, (a, b) ∈ F }
+
+theorem p2ah.relation.apply (F X Y x y : Set)
+  requires inside : F ⊆ X × Y
+  requires functional : ∀ a, ∀ b, ∀ c, (a, b) ∈ F → (a, c) ∈ F → b = c
+  requires mapped : (x, y) ∈ F
+  shows F(x) = y
+proof
+  have shape : ∀ p ∈ F, ∃ a ∈ p2ahDom(F, X), ∃ b, p = (a, b) by
+    intros p hp
+    have pIn := inside with p, hp
+    obtain ⟨_, a, aX, b, _, pEq⟩ := product.membership.forward with pIn
+    have abIn : (a, b) ∈ F by
+      rw ← pEq
+      exact hp
+    have aDom : a ∈ p2ahDom(F, X) by
+      simp [p2ahDom]
+      exact ⟨aX, b, abIn⟩
+    exact ⟨a, aDom, b, pEq⟩
+  have total : ∀ a ∈ p2ahDom(F, X), ∃ b, (a, b) ∈ F by
+    intros a ha
+    simp [p2ahDom] at ha
+    obtain ⟨_, b, hb⟩ := ha
+    exact ⟨b, hb⟩
+  have xyIn := inside with (x, y), mapped
+  obtain ⟨xX, _⟩ := product.pair_membership.forward with xyIn
+  have xDom : x ∈ p2ahDom(F, X) by
+    simp [p2ahDom]
+  exact p2aa.graph_apply at F, p2ahDom(F, X), x, y with shape, total, functional, xDom, mapped
+
+-- Helpers (p2ah): the semidirect product is a group.
+def p2ahSdCarrier (N H : Set) : Set := Group.carrier(N) × Group.carrier(H)
+
+def p2ahSdValue (N H α x y : Set) : Set :=
+  (Group.mul(N)(fst(x), α(snd(x))(fst(y))), Group.mul(H)(snd(x), snd(y)))
+
+def p2ahSdInvValue (N H α x : Set) : Set :=
+  (α(Group.inv(H)(snd(x)))(Group.inv(N)(fst(x))), Group.inv(H)(snd(x)))
+
+theorem p2ah.action.parts (N H α : Set)
+  requires action : GroupActionByAut(N, H, α)
+  shows Group(N) ∧ Group(H) ∧
+    (∀ h ∈ Group.carrier(H), ∀ x ∈ Group.carrier(N), α(h)(x) ∈ Group.carrier(N)) ∧
+    (∀ h ∈ Group.carrier(H), GroupHom(α(h), N, N))
+proof
+  obtain ⟨groupN, groupH, αF, homs, _, _⟩ := action
+  refine ⟨groupN, groupH, ?_, ?_⟩
+  . intros h hh x hx
+    have αh := FunctionBetween.apply_closed with αF, hh
+    have αhF := functionSpace.mem_iff.forward with αh
+    exact FunctionBetween.apply_closed with αhF, hx
+  . intros h hh
+    obtain ⟨hom, _⟩ := homs with h, hh
+    exact hom
+
+theorem p2ah.sdValue.mem (N H α x y : Set)
+  requires action : GroupActionByAut(N, H, α)
+  requires hx : x ∈ p2ahSdCarrier(N, H)
+  requires hy : y ∈ p2ahSdCarrier(N, H)
+  shows p2ahSdValue(N, H, α, x, y) ∈ p2ahSdCarrier(N, H)
+proof
+  obtain ⟨groupN, groupH, closed, _⟩ := p2ah.action.parts with action
+  unfold p2ahSdCarrier at hx
+  unfold p2ahSdCarrier at hy
+  obtain ⟨_, a, ha, b, hb, xEq⟩ := product.membership.forward with hx
+  obtain ⟨_, c, hc, d, hd, yEq⟩ := product.membership.forward with hy
+  rw [xEq, yEq]
+  unfold p2ahSdValue
+  rw [fst.pair, snd.pair, fst.pair, snd.pair]
+  have αc := closed with b, hb, c, hc
+  unfold p2ahSdCarrier
+  have m1 := Group.mul_mem at N, a, α(b)(c) with groupN, ha, αc
+  have m2 := Group.mul_mem at H, b, d with groupH, hb, hd
+  exact product.pair_membership.backward with ⟨m1, m2⟩
+
+theorem p2ah.semidirectMul.apply (N H α x y : Set)
+  requires action : GroupActionByAut(N, H, α)
+  requires hx : x ∈ p2ahSdCarrier(N, H)
+  requires hy : y ∈ p2ahSdCarrier(N, H)
+  shows semidirectMul(N, H, α)((x, y)) = p2ahSdValue(N, H, α, x, y)
+proof
+  have value := p2ah.sdValue.mem with action, hx, hy
+  apply p2ah.relation.apply at semidirectMul(N, H, α), p2ahSdCarrier(N, H) × p2ahSdCarrier(N, H),
+    p2ahSdCarrier(N, H), (x, y), p2ahSdValue(N, H, α, x, y)
+  . intros p hp
+    simp [semidirectMul] at hp
+    obtain ⟨pIn, _⟩ := hp
+    unfold p2ahSdCarrier
+    exact pIn
+  . intros a b c ab ac
+    simp [semidirectMul] at ab
+    simp [semidirectMul] at ac
+    obtain ⟨_, e1⟩ := ab
+    obtain ⟨_, e2⟩ := ac
+    simp [fst.pair, snd.pair] at e1
+    simp [fst.pair, snd.pair] at e2
+    rw [e1, e2]
+  . have xyIn := product.pair_membership.backward at x, y, p2ahSdCarrier(N, H),
+      p2ahSdCarrier(N, H) with ⟨hx, hy⟩
+    have all := product.pair_membership.backward with ⟨xyIn, value⟩
+    unfold p2ahSdCarrier at all
+    simp [semidirectMul]
+    refine ⟨all, ?_⟩
+    unfold p2ahSdValue
+    simp [fst.pair, snd.pair]
+
+theorem p2ah.sdInvValue.mem (N H α x : Set)
+  requires action : GroupActionByAut(N, H, α)
+  requires hx : x ∈ p2ahSdCarrier(N, H)
+  shows p2ahSdInvValue(N, H, α, x) ∈ p2ahSdCarrier(N, H)
+proof
+  obtain ⟨groupN, groupH, closed, _⟩ := p2ah.action.parts with action
+  unfold p2ahSdCarrier at hx
+  obtain ⟨_, a, ha, b, hb, xEq⟩ := product.membership.forward with hx
+  rw xEq
+  unfold p2ahSdInvValue
+  rw [fst.pair, snd.pair]
+  have ai := Group.inv_mem at N, a with groupN, ha
+  have bi := Group.inv_mem at H, b with groupH, hb
+  have αa := closed with Group.inv(H)(b), bi, Group.inv(N)(a), ai
+  unfold p2ahSdCarrier
+  exact product.pair_membership.backward with ⟨αa, bi⟩
+
+theorem p2ah.semidirectInv.apply (N H α x : Set)
+  requires action : GroupActionByAut(N, H, α)
+  requires hx : x ∈ p2ahSdCarrier(N, H)
+  shows semidirectInv(N, H, α)(x) = p2ahSdInvValue(N, H, α, x)
+proof
+  have value := p2ah.sdInvValue.mem with action, hx
+  apply p2ah.relation.apply at semidirectInv(N, H, α), p2ahSdCarrier(N, H),
+    p2ahSdCarrier(N, H), x, p2ahSdInvValue(N, H, α, x)
+  . intros p hp
+    simp [semidirectInv] at hp
+    obtain ⟨pIn, _⟩ := hp
+    unfold p2ahSdCarrier
+    exact pIn
+  . intros a b c ab ac
+    simp [semidirectInv] at ab
+    simp [semidirectInv] at ac
+    obtain ⟨_, e1⟩ := ab
+    obtain ⟨_, e2⟩ := ac
+    simp [fst.pair, snd.pair] at e1
+    simp [fst.pair, snd.pair] at e2
+    rw [e1, e2]
+  . have all := product.pair_membership.backward with ⟨hx, value⟩
+    unfold p2ahSdCarrier at all
+    simp [semidirectInv]
+    refine ⟨all, ?_⟩
+    unfold p2ahSdInvValue
+    simp [fst.pair, snd.pair]
+
+theorem p2ah.semidirect.group (N H α : Set)
+  requires action : GroupActionByAut(N, H, α)
+  shows Group(semidirectGroup(N, H, α))
+proof
+  obtain ⟨groupN, groupH, closed, homs⟩ := p2ah.action.parts with action
+  have action0 := action
+  obtain ⟨_, _, _, _, composeLaw, unitLaw⟩ := action0
+  -- the laws of N and H, read as applications
+  have mulN : ∀ x ∈ Group.carrier(N), ∀ y ∈ Group.carrier(N), Group.mul(N)(x, y) ∈ Group.carrier(N) by
+    intros x hx y hy
+    have m := Group.mul_mem at N, x, y with groupN, hx, hy
+    exact m
+  have mulH : ∀ x ∈ Group.carrier(H), ∀ y ∈ Group.carrier(H), Group.mul(H)(x, y) ∈ Group.carrier(H) by
+    intros x hx y hy
+    have m := Group.mul_mem at H, x, y with groupH, hx, hy
+    exact m
+  have assocN : ∀ x ∈ Group.carrier(N), ∀ y ∈ Group.carrier(N), ∀ z ∈ Group.carrier(N),
+      Group.mul(N)(Group.mul(N)(x, y), z) = Group.mul(N)(x, Group.mul(N)(y, z)) by
+    intros x hx y hy z hz
+    have l := mul_assoc at N, x, y, z with groupN, hx, hy, hz
+    exact l
+  have assocH : ∀ x ∈ Group.carrier(H), ∀ y ∈ Group.carrier(H), ∀ z ∈ Group.carrier(H),
+      Group.mul(H)(Group.mul(H)(x, y), z) = Group.mul(H)(x, Group.mul(H)(y, z)) by
+    intros x hx y hy z hz
+    have l := mul_assoc at H, x, y, z with groupH, hx, hy, hz
+    exact l
+  have homMul : ∀ h ∈ Group.carrier(H), ∀ x ∈ Group.carrier(N), ∀ y ∈ Group.carrier(N),
+      α(h)(Group.mul(N)(x, y)) = Group.mul(N)(α(h)(x), α(h)(y)) by
+    intros h hh x hx y hy
+    have hom := homs with h, hh
+    have l := GroupHom.map_mul at α(h), N, N, x, y with hom, hx, hy
+    exact l
+  have homOne : ∀ h ∈ Group.carrier(H), α(h)(Group.one(N)) = Group.one(N) by
+    intros h hh
+    have hom := homs with h, hh
+    exact GroupHom.map_one at α(h), N, N with hom
+  have mulFunction : semidirectMul(N, H, α) :
+      (Group.carrier(N) × Group.carrier(H)) × (Group.carrier(N) × Group.carrier(H)) →
+        Group.carrier(N) × Group.carrier(H) by
+    refine ⟨?_, ?_, ?_⟩
+    . unfold RelationBetween
+      unfold Subset
+      intros p hp
+      simp [semidirectMul] at hp
+      obtain ⟨pIn, _⟩ := hp
+      exact pIn
+    . unfold Functional
+      intros x y xy z xz
+      unfold relates at xy
+      unfold relates at xz
+      simp [semidirectMul] at xy
+      simp [semidirectMul] at xz
+      obtain ⟨_, e1⟩ := xy
+      obtain ⟨_, e2⟩ := xz
+      simp [fst.pair, snd.pair] at e1
+      simp [fst.pair, snd.pair] at e2
+      rw [e1, e2]
+    . intros x hx
+      obtain ⟨_, u, hu, v, hv, xEq⟩ := product.membership.forward with hx
+      have hu2 : u ∈ p2ahSdCarrier(N, H) by
+        unfold p2ahSdCarrier
+        exact hu
+      have hv2 : v ∈ p2ahSdCarrier(N, H) by
+        unfold p2ahSdCarrier
+        exact hv
+      have value := p2ah.sdValue.mem with action, hu2, hv2
+      have applied := p2ah.semidirectMul.apply with action, hu2, hv2
+      unfold p2ahSdCarrier at value
+      refine ⟨p2ahSdValue(N, H, α, u, v), value, ?_⟩
+      rw xEq
+      unfold relates
+      have all := product.pair_membership.backward with ⟨hx, value⟩
+      rw xEq at all
+      simp [semidirectMul]
+      refine ⟨all, ?_⟩
+      unfold p2ahSdValue
+      simp [fst.pair, snd.pair]
+  have invFunction : semidirectInv(N, H, α) :
+      Group.carrier(N) × Group.carrier(H) → Group.carrier(N) × Group.carrier(H) by
+    refine ⟨?_, ?_, ?_⟩
+    . unfold RelationBetween
+      unfold Subset
+      intros p hp
+      simp [semidirectInv] at hp
+      obtain ⟨pIn, _⟩ := hp
+      exact pIn
+    . unfold Functional
+      intros x y xy z xz
+      unfold relates at xy
+      unfold relates at xz
+      simp [semidirectInv] at xy
+      simp [semidirectInv] at xz
+      obtain ⟨_, e1⟩ := xy
+      obtain ⟨_, e2⟩ := xz
+      simp [fst.pair, snd.pair] at e1
+      simp [fst.pair, snd.pair] at e2
+      rw [e1, e2]
+    . intros x hx
+      have hx2 : x ∈ p2ahSdCarrier(N, H) by
+        unfold p2ahSdCarrier
+        exact hx
+      have value := p2ah.sdInvValue.mem with action, hx2
+      unfold p2ahSdCarrier at value
+      refine ⟨p2ahSdInvValue(N, H, α, x), value, ?_⟩
+      unfold relates
+      have all := product.pair_membership.backward with ⟨hx, value⟩
+      simp [semidirectInv]
+      refine ⟨all, ?_⟩
+      unfold p2ahSdInvValue
+      simp [fst.pair, snd.pair]
+  have oneN := Group.one_mem at N with groupN
+  have oneH := Group.one_mem at H with groupH
+  have oneIn := product.pair_membership.backward at Group.one(N), Group.one(H), Group.carrier(N),
+    Group.carrier(H) with ⟨oneN, oneH⟩
+  unfold semidirectGroup
+  have inC : ∀ x ∈ Group.carrier(N) × Group.carrier(H), x ∈ p2ahSdCarrier(N, H) by
+    intros x hx
+    unfold p2ahSdCarrier
+    exact hx
+  apply Group.intro with mulFunction, oneIn, invFunction
+  . intros a ha b hb c hc
+    obtain ⟨_, a1, ha1, a2, ha2, aEq⟩ := product.membership.forward with ha
+    obtain ⟨_, b1, hb1, b2, hb2, bEq⟩ := product.membership.forward with hb
+    obtain ⟨_, c1, hc1, c2, hc2, cEq⟩ := product.membership.forward with hc
+    have aC := inC with a, ha
+    have bC := inC with b, hb
+    have cC := inC with c, hc
+    have abC := p2ah.sdValue.mem with action, aC, bC
+    have bcC := p2ah.sdValue.mem with action, bC, cC
+    unfold call2
+    rw [(p2ah.semidirectMul.apply with action, aC, bC), (p2ah.semidirectMul.apply with action, bC, cC),
+      (p2ah.semidirectMul.apply with action, abC, cC), (p2ah.semidirectMul.apply with action, aC, bcC)]
+    rw [aEq, bEq, cEq]
+    unfold p2ahSdValue
+    simp [fst.pair, snd.pair]
+    have αb2c1 := closed with b2, hb2, c1, hc1
+    have αa2b1 := closed with a2, ha2, b1, hb1
+    have αa2αb2c1 := closed with a2, ha2, α(b2)(c1), αb2c1
+    rw [(homMul with a2, ha2, b1, hb1, α(b2)(c1), αb2c1), (composeLaw with a2, ha2, b2, hb2, c1, hc1),
+      (assocN with a1, ha1, α(a2)(b1), αa2b1, α(a2)(α(b2)(c1)), αa2αb2c1),
+      (assocH with a2, ha2, b2, hb2, c2, hc2)]
+  . intros a ha
+    obtain ⟨_, a1, ha1, a2, ha2, aEq⟩ := product.membership.forward with ha
+    have aC := inC with a, ha
+    have oneC := inC with (Group.one(N), Group.one(H)), oneIn
+    unfold call2
+    rw (p2ah.semidirectMul.apply with action, oneC, aC)
+    rw aEq
+    unfold p2ahSdValue
+    simp [fst.pair, snd.pair]
+    have l1 := one_mul at N, a1 with groupN, ha1
+    have l2 := one_mul at H, a2 with groupH, ha2
+    rw [(unitLaw with a1, ha1), l1, l2]
+  . intros a ha
+    obtain ⟨_, a1, ha1, a2, ha2, aEq⟩ := product.membership.forward with ha
+    have aC := inC with a, ha
+    have oneC := inC with (Group.one(N), Group.one(H)), oneIn
+    unfold call2
+    rw (p2ah.semidirectMul.apply with action, aC, oneC)
+    rw aEq
+    unfold p2ahSdValue
+    simp [fst.pair, snd.pair]
+    have l1 := mul_one at N, a1 with groupN, ha1
+    have l2 := mul_one at H, a2 with groupH, ha2
+    rw [(homOne with a2, ha2), l1, l2]
+  . intros a ha
+    obtain ⟨_, a1, ha1, a2, ha2, aEq⟩ := product.membership.forward with ha
+    have aC := inC with a, ha
+    have invC := p2ah.sdInvValue.mem with action, aC
+    unfold call2
+    rw (p2ah.semidirectInv.apply with action, aC)
+    rw (p2ah.semidirectMul.apply with action, invC, aC)
+    rw aEq
+    unfold p2ahSdValue
+    unfold p2ahSdInvValue
+    simp [fst.pair, snd.pair]
+    have a1i := Group.inv_mem at N, a1 with groupN, ha1
+    have a2i := Group.inv_mem at H, a2 with groupH, ha2
+    have l1 := Group.inv_mul at N, a1 with groupN, ha1
+    have l2 := Group.inv_mul at H, a2 with groupH, ha2
+    rw [← (homMul with Group.inv(H)(a2), a2i, Group.inv(N)(a1), a1i, a1, ha1), l1,
+      (homOne with Group.inv(H)(a2), a2i), l2]
+  . intros a ha
+    obtain ⟨_, a1, ha1, a2, ha2, aEq⟩ := product.membership.forward with ha
+    have aC := inC with a, ha
+    have invC := p2ah.sdInvValue.mem with action, aC
+    unfold call2
+    rw (p2ah.semidirectInv.apply with action, aC)
+    rw (p2ah.semidirectMul.apply with action, aC, invC)
+    rw aEq
+    unfold p2ahSdValue
+    unfold p2ahSdInvValue
+    simp [fst.pair, snd.pair]
+    have a1i := Group.inv_mem at N, a1 with groupN, ha1
+    have a2i := Group.inv_mem at H, a2 with groupH, ha2
+    have l1 := Group.mul_inv at N, a1 with groupN, ha1
+    have l2 := Group.mul_inv at H, a2 with groupH, ha2
+    rw [← (composeLaw with a2, ha2, Group.inv(H)(a2), a2i, Group.inv(N)(a1), a1i), l2,
+      (unitLaw with Group.inv(N)(a1), a1i), l1]
+
+-- Section: Descent along a coset
+-- DescendsOnCoset π σ j h f: h(s) = f(γ) whenever π(s) = σ and
+-- s^(ord σ) = j(γ).
+predicate DescendsOnCoset (E Γ G π σ j h f : Set) :=
+  ∀ s ∈ Group.carrier(E), ∀ γ ∈ Group.carrier(G), π(s) = σ →
+    groupPow(E, s, elementOrder(Γ, σ)) = j(γ) → h(s) = f(γ)
+
+-- conjCount π s t = #{x ∈ ker π : x t x⁻¹ = s}, in ℂ.
+def conjugators (E Γ π s t : Set) : Set :=
+  { x ∈ Group.carrier(E) | π(x) = Group.one(Γ) ∧
+    Group.mul(E)(Group.mul(E)(x, t), Group.inv(E)(x)) = s }
+
+def conjCount (E Γ π s t : Set) : Set := csLGNat(cardinality(conjugators(E, Γ, π, s, t)))
+
+-- induceClassFn π ρ f (s) = [E′ : ker(π∘ρ)] ⟨t ↦ conjCount π s ρ(t), f⟩.
+def conjCountAlong (E Γ E2 π ρ s : Set) : Set :=
+  { (t, conjCount(E, Γ, π, s, ρ(t))) | t ∈ Group.carrier(E2) }
+
+def kernelAlong (Γ E2 π ρ : Set) : Set :=
+  { t ∈ Group.carrier(E2) | π(ρ(t)) = Group.one(Γ) }
+
+def induceClassFn (E Γ E2 π ρ f : Set) : Set :=
+  { (s, ℂ[complexDiv(csLGNat(cardinality(Group.carrier(E2))),
+      csLGNat(cardinality(kernelAlong(Γ, E2, π, ρ)))) *
+      classInner(E2, conjCountAlong(E, Γ, E2, π, ρ, s), f)]) | s ∈ Group.carrier(E) }
+
+-- IsRootChoice π σ j r: j is injective and r(γ) is a conjugation-
+-- equivariant (ord σ)-th root of j(γ) over σ, such that any x ∈ ker π
+-- conjugating one r(δ) to an r(γ) lies in j(G).
+predicate IsRootChoice (E Γ G π σ j r : Set) :=
+  GroupHom(π, E, Γ) ∧ GroupHom(j, G, E) ∧ (r : Group.carrier(G) → Group.carrier(E)) ∧
+  (∀ γ ∈ Group.carrier(G), ∀ δ ∈ Group.carrier(G), j(γ) = j(δ) → γ = δ) ∧
+  (∀ γ ∈ Group.carrier(G), π(r(γ)) = σ ∧ groupPow(E, r(γ), elementOrder(Γ, σ)) = j(γ)) ∧
+  (∀ v ∈ Group.carrier(G), ∀ γ ∈ Group.carrier(G),
+    r(Group.mul(G)(Group.mul(G)(v, γ), Group.inv(G)(v))) =
+      Group.mul(E)(Group.mul(E)(j(v), r(γ)), Group.inv(E)(j(v)))) ∧
+  (∀ x ∈ Group.carrier(E), ∀ γ ∈ Group.carrier(G), ∀ δ ∈ Group.carrier(G),
+    π(x) = Group.one(Γ) →
+    Group.mul(E)(Group.mul(E)(x, r(δ)), Group.inv(E)(x)) = r(γ) →
+    ∃ v ∈ Group.carrier(G), x = j(v))
+
+-- Section: Laws of descent
+-- induceClassFn_mem_virtualChars: induction along ρ with π∘ρ onto keeps
+-- virtual characters.
+theorem induceClassFn.virtual (Z E Γ E2 π ρ h : Set)
+  requires finiteE : FiniteGroup(E)
+  requires finiteΓ : FiniteGroup(Γ)
+  requires finiteE2 : FiniteGroup(E2)
+  requires hπ : GroupHom(π, E, Γ)
+  requires hρ : GroupHom(ρ, E2, E)
+  requires onto : ∀ σ ∈ Group.carrier(Γ), ∃ t ∈ Group.carrier(E2), π(ρ(t)) = σ
+  requires semiring : Z = natComplexes ∨ Z = intComplexes
+  requires hh : h ∈ virtualChars(Z, E2)
+  shows induceClassFn(E, Γ, E2, π, ρ, h) ∈ virtualChars(Z, E)
+proof
+  sorry
+
+-- IsRootChoice.classInner_eq_fibre_mean: every s over σ is conjugate by
+-- ker π to some r(γ); and for h, g descending to f, f′ and invariant
+-- under ker π, [E : ker π] mean_{π s = σ} conj h(s) g(s) = ⟨f, f′⟩.
+def fibreValue (π σ h g s : Set) : Set :=
+  ⋃({ c ∈ complexCarrier | (π(s) = σ ∧ c = ℂ[complexConj(h(s)) * g(s)]) ∨
+    (π(s) ≠ σ ∧ c = complexZero) })
+
+def fibreTerms (E Γ π σ h g : Set) : Set :=
+  { (s, fibreValue(π, σ, h, g, s)) | s ∈ Group.carrier(E) }
+
+def kernelOf (E Γ π : Set) : Set := { x ∈ Group.carrier(E) | π(x) = Group.one(Γ) }
+
+theorem IsRootChoice.fibre_mean (E Γ G π σ j r h g f f2 : Set)
+  requires finiteE : FiniteGroup(E)
+  requires finiteΓ : FiniteGroup(Γ)
+  requires finiteG : FiniteGroup(G)
+  requires hσ : σ ∈ Group.carrier(Γ)
+  requires root : IsRootChoice(E, Γ, G, π, σ, j, r)
+  requires hh : h ∈ groupFunctions(E)
+  requires hg : g ∈ groupFunctions(E)
+  requires hf : f ∈ groupFunctions(G)
+  requires hf2 : f2 ∈ groupFunctions(G)
+  requires descends : DescendsOnCoset(E, Γ, G, π, σ, j, h, f)
+  requires descends2 : DescendsOnCoset(E, Γ, G, π, σ, j, g, f2)
+  requires invariant : ∀ s ∈ Group.carrier(E), ∀ x ∈ kernelOf(E, Γ, π),
+    h(Group.mul(E)(Group.mul(E)(x, s), Group.inv(E)(x))) = h(s) ∧
+    g(Group.mul(E)(Group.mul(E)(x, s), Group.inv(E)(x))) = g(s)
+  shows (∀ s ∈ Group.carrier(E), π(s) = σ → ∃ x ∈ kernelOf(E, Γ, π), ∃ γ ∈ Group.carrier(G),
+      Group.mul(E)(Group.mul(E)(x, r(γ)), Group.inv(E)(x)) = s) ∧
+    ℂ[complexDiv(csLGNat(cardinality(Group.carrier(E))), csLGNat(cardinality(kernelOf(E, Γ, π)))) *
+      finMean(Group.carrier(E), fibreTerms(E, Γ, π, σ, h, g))] = classInner(G, f, f2)
+proof
+  sorry
+
+-- IsIrrChar.extend_semidirect: for Y a Γ-invariant irreducible character
+-- of G and a virtual character Φ of G ⋊ Γ with
+-- |Γ|⟨Φ, Φ⟩ = ⟨Φ|G, Φ|G⟩ + |Γ| − 1 and ⟨Y, Φ|G⟩ = 1 + |Γ| m, the
+-- function equal to Y on G and to Φ off G is an irreducible character.
+def restrictToNormal (G Γ Φ : Set) : Set := { (g, Φ((g, Group.one(Γ)))) | g ∈ Group.carrier(G) }
+
+def extendValue (Γ Y Φ x : Set) : Set :=
+  ⋃({ c ∈ complexCarrier | (snd(x) = Group.one(Γ) ∧ c = Y(fst(x))) ∨
+    (snd(x) ≠ Group.one(Γ) ∧ c = Φ(x)) })
+
+def extendBy (G Γ α Y Φ : Set) : Set :=
+  { (x, extendValue(Γ, Y, Φ, x)) | x ∈ Group.carrier(semidirectGroup(G, Γ, α)) }
+
+theorem IsIrrChar.extend_semidirect (G Γ α Y Φ m : Set)
+  requires finiteG : FiniteGroup(G)
+  requires finiteΓ : FiniteGroup(Γ)
+  requires action : GroupActionByAut(G, Γ, α)
+  requires irreducible : IsIrrChar(G, Y)
+  requires invariant : ∀ σ ∈ Group.carrier(Γ), ∀ g ∈ Group.carrier(G), Y(α(σ)(g)) = Y(g)
+  requires virtual : Φ ∈ virtualChars(intComplexes, semidirectGroup(G, Γ, α))
+  requires norm : ℂ[csLGNat(cardinality(Group.carrier(Γ))) *
+      classInner(semidirectGroup(G, Γ, α), Φ, Φ)] =
+    ℂ[classInner(G, restrictToNormal(G, Γ, Φ), restrictToNormal(G, Γ, Φ)) +
+      (csLGNat(cardinality(Group.carrier(Γ))) - complexOne)]
+  requires hm : m ∈ ℤ
+  requires multiplicity : classInner(G, Y, restrictToNormal(G, Γ, Φ)) =
+    ℂ[complexOne + csLGNat(cardinality(Group.carrier(Γ))) * complexOfReal(realInt(m))]
+  shows IsIrrChar(semidirectGroup(G, Γ, α), extendBy(G, Γ, α, Y, Φ))
+proof
+  sorry
+
+-- Section: GLₙ(k′) ⋊ Gal(k′/k)
+-- galActionGL: σ acts on GLₙ(k′) entrywise.
+def galActionAt (E n σ : Set) : Set :=
+  { (g, matMap(Algebra.ring(E), n, n, σ, g)) | g ∈ invertibleMatrices(Algebra.ring(E), n) }
+
+def galActionGL (E n : Set) : Set := { (σ, galActionAt(E, n, σ)) | σ ∈ algebraAutomorphisms(E) }
+
+-- GalSemidirect k k′ n = GLₙ(k′) ⋊ Gal(k′/k).
+def galSemidirect (E n : Set) : Set :=
+  semidirectGroup(generalLinearGroup(Algebra.ring(E), n), galoisGroup(E), galActionGL(E, n))
+
+-- HasFixedField k₀ σ: the image of k₀ in k′ is the fixed field of σ.
+def baseImage (E0 : Set) : Set := { Algebra.map(E0)(a) | a ∈ Ring.carrier(Algebra.base(E0)) }
+
+def fixedPointsOf (E0 σ : Set) : Set := { x ∈ algebraCarrier(E0) | σ(x) = x }
+
+predicate HasFixedField (E0 σ : Set) := baseImage(E0) = fixedPointsOf(E0, σ)
+
+-- The inclusion GLₙ(k₀) → GLₙ(k′) ⋊ Gal, γ ↦ (γ, 1).
+def baseInclusion (E E0 n γ : Set) : Set :=
+  (matMap(Algebra.ring(E), n, n, Algebra.map(E0), γ), identity(algebraCarrier(E)))
+
+-- DescendsTo Φ X (X a class function over k₀): for every σ with fixed
+-- field k₀, every s over σ and γ ∈ GLₙ(k₀) with s^(ord σ) = (γ, 1),
+-- Φ(s) = X(γ).
+predicate DescendsTo (E E0 n Φ X : Set) :=
+  ∀ σ ∈ algebraAutomorphisms(E), HasFixedField(E0, σ) →
+    ∀ g ∈ invertibleMatrices(Algebra.ring(E), n),
+    ∀ γ ∈ invertibleMatrices(Algebra.base(E0), n),
+      groupPow(galSemidirect(E, n), (g, σ), elementOrder(galoisGroup(E), σ)) =
+        baseInclusion(E, E0, n, γ) →
+      Φ((g, σ)) = X((n, γ))
+
+-- The trivial extension k′/k′.
+def selfExtension (E : Set) : Set :=
+  Algebra.mk(Algebra.ring(E), Algebra.ring(E), identity(algebraCarrier(E)))
+
+-- HasCommonLift Z F F′ n and Lift Z F F′: one Z-combination of characters
+-- of GLₙ(k′) ⋊ Gal(k′/k) descends to F over k and to F′ over k′, for
+-- every n.
+predicate HasCommonLift (Z E n F F2 : Set) :=
+  ∃ Φ ∈ virtualChars(Z, galSemidirect(E, n)),
+    DescendsTo(E, E, n, Φ, F) ∧ DescendsTo(E, selfExtension(E), n, Φ, F2)
+
+predicate ShintaniLift (Z E F F2 : Set) := ∀ m ∈ ℕ, HasCommonLift(Z, E, m, F, F2)
+
+-- Extensions of finite fields.
+predicate FiniteFieldExtension (E : Set) :=
+  FieldExtension(E) ∧ FiniteField(Algebra.base(E)) ∧ FiniteField(Algebra.ring(E))
+
+-- The left inclusion g ↦ (g, 1) and Φ read on it.
+def leftRestrict (E n Φ : Set) : Set :=
+  { (g, Φ((g, identity(algebraCarrier(E))))) | g ∈ invertibleMatrices(Algebra.ring(E), n) }
+
+-- Section: Laws of lifts
+-- The identity is the unit of Gal(k′/k), of order 1.
+theorem p2ah.galIdentity.facts (E : Set)
+  requires extension : FieldExtension(E)
+  shows Group.one(galoisGroup(E)) = identity(algebraCarrier(E)) ∧
+    identity(algebraCarrier(E)) ∈ algebraAutomorphisms(E) ∧
+    elementOrder(galoisGroup(E), identity(algebraCarrier(E))) = (1:N)
+proof
+  have group := galoisGroup.group at E with extension
+  have oneEq : Group.one(galoisGroup(E)) = identity(algebraCarrier(E)) by
+    simp [galoisGroup, Group.mk.one]
+  have carrierEq : Group.carrier(galoisGroup(E)) = algebraAutomorphisms(E) by
+    simp [galoisGroup, Group.mk.carrier]
+  have oneIn := Group.one_mem at galoisGroup(E) with group
+  rw [oneEq, carrierEq] at oneIn
+  have order := elementOrder.one at galoisGroup(E) with group
+  rw oneEq at order
+  exact ⟨oneEq, oneIn, order⟩
+
+-- Reading a matrix through the identity map leaves it unchanged.
+theorem p2ah.matMap.identity (K n A : Set)
+  requires hA : A ∈ matrixSpace(K, n, n)
+  shows matMap(K, n, n, identity(Ring.carrier(K)), A) = A
+proof
+  have values : ∀ i ∈ n, ∀ j ∈ n, identity(Ring.carrier(K))(A((i, j))) ∈ Ring.carrier(K) by
+    intros i hi j hj
+    have entry := matrixSpace.entry_mem with hA, hi, hj
+    rw (identity.apply at A((i, j)), Ring.carrier(K) with entry)
+    exact entry
+  have fM := matMap.graph_function at K, n, n, identity(Ring.carrier(K)), A with values
+  have fA := matrixSpace.function at K, n, n, A with hA
+  apply FunctionBetween.ext with fM, fA
+  intros p hp
+  obtain ⟨_, i, hi, j, hj, pEq⟩ := product.membership.forward with hp
+  rw pEq
+  have entry := matrixSpace.entry_mem with hA, hi, hj
+  rw (matMap.graph_entry at K, n, n, identity(Ring.carrier(K)), A, i, j with values, hi, hj)
+  exact identity.apply at A((i, j)), Ring.carrier(K) with entry
+
+-- (g, 1) is its own first power in GLₙ(k′) ⋊ Gal(k′/k).
+theorem p2ah.galSemidirect.pow_one (E n g : Set)
+  requires extension : FieldExtension(E)
+  requires natural : n ∈ ℕ
+  requires hg : g ∈ invertibleMatrices(Algebra.ring(E), n)
+  shows groupPow(galSemidirect(E, n), (g, identity(algebraCarrier(E))), (1:N)) =
+    (g, identity(algebraCarrier(E)))
+proof
+  have ext0 := extension
+  obtain ⟨_, _, fieldL⟩ := ext0
+  have comm := Field.to_comm_ring at Algebra.ring(E) with fieldL
+  have finiteN := Finite.natural at n
+  have glGroup := generalLinearGroup.group at Algebra.ring(E), n with comm, finiteN
+  have galGroup := galoisGroup.group at E with extension
+  obtain ⟨galOne, idIn, _⟩ := p2ah.galIdentity.facts at E with extension
+  have glCarrier := generalLinearGroup.carrier_eq at Algebra.ring(E), n with comm, finiteN
+  have glOne := generalLinearGroup.one at Algebra.ring(E), n with comm, finiteN
+  have galCarrier : Group.carrier(galoisGroup(E)) = algebraAutomorphisms(E) by
+    simp [galoisGroup, Group.mk.carrier]
+  have oneIn := Group.one_mem at generalLinearGroup(Algebra.ring(E), n) with glGroup
+  rw [glOne, glCarrier] at oneIn
+  have sub := invertibleMatrices.subset at Algebra.ring(E), n with comm, finiteN
+  have oneM := sub with matOne(Algebra.ring(E), n), oneIn
+  -- the action of the identity fixes 1
+  have actId : galActionGL(E, n)(identity(algebraCarrier(E))) =
+      galActionAt(E, n, identity(algebraCarrier(E))) by
+    apply p2aa.graph_apply at galActionGL(E, n), algebraAutomorphisms(E),
+      identity(algebraCarrier(E)), galActionAt(E, n, identity(algebraCarrier(E)))
+    . intros p hp
+      simp [galActionGL] at hp
+      obtain ⟨σ, hσ, pEq⟩ := hp
+      rw ← pEq
+      exact ⟨σ, hσ, galActionAt(E, n, σ), rfl⟩
+    . intros σ hσ
+      refine ⟨galActionAt(E, n, σ), ?_⟩
+      simp [galActionGL]
+    . intros a b c ab ac
+      simp [galActionGL] at ab
+      simp [galActionGL] at ac
+      obtain ⟨σ, _, e1⟩ := ab
+      obtain ⟨τ, _, e2⟩ := ac
+      obtain ⟨a1, b1⟩ := orderedPair.injective with e1
+      obtain ⟨a2, b2⟩ := orderedPair.injective with e2
+      cc
+    . exact idIn
+    . simp [galActionGL]
+  have actOne : galActionAt(E, n, identity(algebraCarrier(E)))(matOne(Algebra.ring(E), n)) =
+      matMap(Algebra.ring(E), n, n, identity(algebraCarrier(E)), matOne(Algebra.ring(E), n)) by
+    apply p2aa.graph_apply at galActionAt(E, n, identity(algebraCarrier(E))),
+      invertibleMatrices(Algebra.ring(E), n), matOne(Algebra.ring(E), n),
+      matMap(Algebra.ring(E), n, n, identity(algebraCarrier(E)), matOne(Algebra.ring(E), n))
+    . intros p hp
+      simp [galActionAt] at hp
+      obtain ⟨h, hh, pEq⟩ := hp
+      rw ← pEq
+      exact ⟨h, hh, matMap(Algebra.ring(E), n, n, identity(algebraCarrier(E)), h), rfl⟩
+    . intros h hh
+      refine ⟨matMap(Algebra.ring(E), n, n, identity(algebraCarrier(E)), h), ?_⟩
+      simp [galActionAt]
+    . intros a b c ab ac
+      simp [galActionAt] at ab
+      simp [galActionAt] at ac
+      obtain ⟨σ, _, e1⟩ := ab
+      obtain ⟨τ, _, e2⟩ := ac
+      obtain ⟨a1, b1⟩ := orderedPair.injective with e1
+      obtain ⟨a2, b2⟩ := orderedPair.injective with e2
+      cc
+    . exact oneIn
+    . simp [galActionAt]
+  have mapOne := p2ah.matMap.identity at Algebra.ring(E), n, matOne(Algebra.ring(E), n) with oneM
+  rw groupPow.value
+  rw monoidPow.succ
+  rw monoidPow.zero
+  have mulEq : Group.mul(galSemidirect(E, n)) = semidirectMul(generalLinearGroup(Algebra.ring(E), n),
+      galoisGroup(E), galActionGL(E, n)) by
+    simp [galSemidirect, semidirectGroup, Group.mk.mul]
+  have oneEq : Group.one(galSemidirect(E, n)) =
+      (Group.one(generalLinearGroup(Algebra.ring(E), n)), Group.one(galoisGroup(E))) by
+    simp [galSemidirect, semidirectGroup, Group.mk.one]
+  rw [mulEq, oneEq, glOne, galOne]
+  have gG : g ∈ Group.carrier(generalLinearGroup(Algebra.ring(E), n)) by
+    rw glCarrier
+    exact hg
+  have idG : identity(algebraCarrier(E)) ∈ Group.carrier(galoisGroup(E)) by
+    rw galCarrier
+    exact idIn
+  have oneG : matOne(Algebra.ring(E), n) ∈ Group.carrier(generalLinearGroup(Algebra.ring(E), n)) by
+    rw glCarrier
+    exact oneIn
+  have right1 := mul_one at generalLinearGroup(Algebra.ring(E), n), g with glGroup, gG
+  rw glOne at right1
+  have right2 := mul_one at galoisGroup(E), identity(algebraCarrier(E)) with galGroup, idG
+  rw galOne at right2
+  have act : galActionGL(E, n)(identity(algebraCarrier(E)))(matOne(Algebra.ring(E), n)) =
+      matOne(Algebra.ring(E), n) by
+    rw [actId, actOne]
+    unfold algebraCarrier
+    exact mapOne
+  unfold call2
+  apply p2ah.relation.apply at semidirectMul(generalLinearGroup(Algebra.ring(E), n), galoisGroup(E),
+      galActionGL(E, n)),
+    (Group.carrier(generalLinearGroup(Algebra.ring(E), n)) × Group.carrier(galoisGroup(E))) ×
+      (Group.carrier(generalLinearGroup(Algebra.ring(E), n)) × Group.carrier(galoisGroup(E))),
+    Group.carrier(generalLinearGroup(Algebra.ring(E), n)) × Group.carrier(galoisGroup(E)),
+    ((g, identity(algebraCarrier(E))), (matOne(Algebra.ring(E), n), identity(algebraCarrier(E)))),
+    (g, identity(algebraCarrier(E)))
+  . intros p hp
+    simp [semidirectMul] at hp
+    obtain ⟨pIn, _⟩ := hp
+    exact pIn
+  . intros a b c ab ac
+    simp [semidirectMul] at ab
+    simp [semidirectMul] at ac
+    obtain ⟨_, e1⟩ := ab
+    obtain ⟨_, e2⟩ := ac
+    simp [fst.pair, snd.pair] at e1
+    simp [fst.pair, snd.pair] at e2
+    rw [e1, e2]
+  . simp [semidirectMul]
+    have gp := product.pair_membership.backward at g, identity(algebraCarrier(E)),
+      Group.carrier(generalLinearGroup(Algebra.ring(E), n)), Group.carrier(galoisGroup(E)) with
+      ⟨gG, idG⟩
+    have op := product.pair_membership.backward at matOne(Algebra.ring(E), n),
+      identity(algebraCarrier(E)),
+      Group.carrier(generalLinearGroup(Algebra.ring(E), n)), Group.carrier(galoisGroup(E)) with
+      ⟨oneG, idG⟩
+    have pp := product.pair_membership.backward with ⟨gp, op⟩
+    have ppp := product.pair_membership.backward with ⟨pp, gp⟩
+    refine ⟨ppp, ?_⟩
+    simp [fst.pair, snd.pair]
+    have mapOne2 : matMap(Algebra.ring(E), n, n, identity(algebraCarrier(E)),
+        matOne(Algebra.ring(E), n)) = matOne(Algebra.ring(E), n) by
+      unfold algebraCarrier
+      exact mapOne
+    rw [mapOne2, right1]
+
+-- Entrywise maps compose.
+theorem p2ah.matMap.compose (K n σ τ ρ A : Set)
+  requires comm : CommRing(K)
+  requires hσ : RingHom(σ, K, K)
+  requires hτ : RingHom(τ, K, K)
+  requires hρ : ρ : Ring.carrier(K) → Ring.carrier(K)
+  requires agree : ∀ x ∈ Ring.carrier(K), ρ(x) = σ(τ(x))
+  requires hA : A ∈ matrixSpace(K, n, n)
+  shows matMap(K, n, n, ρ, A) = matMap(K, n, n, σ, matMap(K, n, n, τ, A))
+proof
+  have τA := matMap.mem_of_hom at K, K, n, n, τ, A with comm, hτ, hA
+  have values : ∀ i ∈ n, ∀ j ∈ n, ρ(A((i, j))) ∈ Ring.carrier(K) by
+    intros i hi j hj
+    have entry := matrixSpace.entry_mem with hA, hi, hj
+    exact FunctionBetween.apply_closed with hρ, entry
+  have fL := matMap.graph_function at K, n, n, ρ, A with values
+  have στA := matMap.mem_of_hom at K, K, n, n, σ, matMap(K, n, n, τ, A) with comm, hσ, τA
+  have fR := matrixSpace.function at K, n, n, matMap(K, n, n, σ, matMap(K, n, n, τ, A)) with στA
+  apply FunctionBetween.ext with fL, fR
+  intros p hp
+  obtain ⟨_, i, hi, j, hj, pEq⟩ := product.membership.forward with hp
+  rw pEq
+  have entry := matrixSpace.entry_mem with hA, hi, hj
+  rw (matMap.graph_entry at K, n, n, ρ, A, i, j with values, hi, hj)
+  have e1 := matMap.entry at K, K, n, n, σ, matMap(K, n, n, τ, A), i, j with comm, hσ, τA, hi, hj
+  have e2 := matMap.entry at K, K, n, n, τ, A, i, j with comm, hτ, hA, hi, hj
+  rw [e1, e2]
+  exact agree with A((i, j)), entry
+
+-- An automorphism of k′/k: a ring map of k′ with an inverse automorphism.
+theorem p2ah.galAut.facts (E σ : Set)
+  requires extension : FieldExtension(E)
+  requires hσ : σ ∈ algebraAutomorphisms(E)
+  shows RingHom(σ, Algebra.ring(E), Algebra.ring(E)) ∧
+    (σ : algebraCarrier(E) → algebraCarrier(E)) ∧
+    converse(σ, algebraCarrier(E), algebraCarrier(E)) ∈ algebraAutomorphisms(E) ∧
+    (∀ x ∈ algebraCarrier(E), σ(converse(σ, algebraCarrier(E), algebraCarrier(E))(x)) = x) ∧
+    (∀ x ∈ algebraCarrier(E), converse(σ, algebraCarrier(E), algebraCarrier(E))(σ(x)) = x)
+proof
+  have iso := (tkJ.aut_member at E, σ).forward with hσ
+  have iso0 := iso
+  obtain ⟨hom, bijective⟩ := iso0
+  obtain ⟨_, _, _, ringHom, _⟩ := hom
+  have inverse := AlgebraIso.inverse at σ, E, E with iso
+  have invIn := (tkJ.aut_member at E, converse(σ, algebraCarrier(E), algebraCarrier(E))).backward
+    with inverse
+  have fun := Injective.function with (Bijective.injective with bijective)
+  refine ⟨ringHom, fun, invIn, ?_, ?_⟩
+  . intros x hx
+    exact Bijective.apply_inverse with bijective, hx
+  . intros x hx
+    exact Bijective.inverse_apply with bijective, hx
+
+-- The entrywise action of an automorphism σ on GLₙ(k′).
+theorem p2ah.galActionAt.facts (E n σ : Set)
+  requires extension : FieldExtension(E)
+  requires natural : n ∈ ℕ
+  requires hσ : σ ∈ algebraAutomorphisms(E)
+  shows (galActionAt(E, n, σ) : invertibleMatrices(Algebra.ring(E), n) →
+      invertibleMatrices(Algebra.ring(E), n)) ∧
+    ∀ g ∈ invertibleMatrices(Algebra.ring(E), n), galActionAt(E, n, σ)(g) =
+      matMap(Algebra.ring(E), n, n, σ, g)
+proof
+  have ext0 := extension
+  obtain ⟨_, _, fieldL⟩ := ext0
+  have comm := Field.to_comm_ring at Algebra.ring(E) with fieldL
+  have finiteN := Finite.natural at n
+  have sub := invertibleMatrices.subset at Algebra.ring(E), n with comm, finiteN
+  obtain ⟨ringHom, _, _, _, _⟩ := p2ah.galAut.facts at E, σ with extension, hσ
+  have closedGL : ∀ g ∈ invertibleMatrices(Algebra.ring(E), n),
+      matMap(Algebra.ring(E), n, n, σ, g) ∈ invertibleMatrices(Algebra.ring(E), n) by
+    intros g hg
+    have gM := sub with g, hg
+    have hg0 := hg
+    simp [invertibleMatrices] at hg0
+    obtain ⟨_, inv⟩ := hg0
+    obtain ⟨_, B, BM, gB, Bg⟩ := inv
+    have m1 := matMap.mul at Algebra.ring(E), Algebra.ring(E), n, n, n, σ, g, B with comm, comm,
+      finiteN, ringHom, gM, BM
+    have m2 := matMap.mul at Algebra.ring(E), Algebra.ring(E), n, n, n, σ, B, g with comm, comm,
+      finiteN, ringHom, BM, gM
+    have one := matMap.one at Algebra.ring(E), Algebra.ring(E), n, σ with comm, comm, ringHom
+    rw gB at m1
+    rw Bg at m2
+    rw one at m1
+    rw one at m2
+    have σg := matMap.mem_of_hom at Algebra.ring(E), Algebra.ring(E), n, n, σ, g with comm, ringHom, gM
+    have σB := matMap.mem_of_hom at Algebra.ring(E), Algebra.ring(E), n, n, σ, B with comm, ringHom, BM
+    simp [invertibleMatrices]
+    refine ⟨σg, σg, matMap(Algebra.ring(E), n, n, σ, B), σB, ?_, ?_⟩
+    . rw m1
+    . rw m2
+  have fun : galActionAt(E, n, σ) : invertibleMatrices(Algebra.ring(E), n) →
+      invertibleMatrices(Algebra.ring(E), n) by
+    refine ⟨?_, ?_, ?_⟩
+    . unfold RelationBetween
+      unfold Subset
+      intros p hp
+      simp [galActionAt] at hp
+      obtain ⟨g, hg, pEq⟩ := hp
+      rw ← pEq
+      have v := closedGL with g, hg
+      exact product.pair_membership.backward with ⟨hg, v⟩
+    . unfold Functional
+      intros x y xy z xz
+      unfold relates at xy
+      unfold relates at xz
+      simp [galActionAt] at xy
+      simp [galActionAt] at xz
+      obtain ⟨g1, _, e1⟩ := xy
+      obtain ⟨g2, _, e2⟩ := xz
+      obtain ⟨a1, b1⟩ := orderedPair.injective with e1
+      obtain ⟨a2, b2⟩ := orderedPair.injective with e2
+      cc
+    . intros g hg
+      have v := closedGL with g, hg
+      refine ⟨matMap(Algebra.ring(E), n, n, σ, g), v, ?_⟩
+      unfold relates
+      simp [galActionAt]
+  refine ⟨fun, ?_⟩
+  intros g hg
+  have v := closedGL with g, hg
+  have rel : relates(galActionAt(E, n, σ), g, matMap(Algebra.ring(E), n, n, σ, g)) by
+    unfold relates
+    simp [galActionAt]
+  exact FunctionBetween.apply_value with fun, hg, rel
+
+-- Gal(k′/k) acts on GLₙ(k′) entrywise by automorphisms.
+theorem p2ah.galActionGL.action (E n : Set)
+  requires extension : FieldExtension(E)
+  requires natural : n ∈ ℕ
+  shows GroupActionByAut(generalLinearGroup(Algebra.ring(E), n), galoisGroup(E), galActionGL(E, n))
+proof
+  have ext0 := extension
+  obtain ⟨_, _, fieldL⟩ := ext0
+  have comm := Field.to_comm_ring at Algebra.ring(E) with fieldL
+  have finiteN := Finite.natural at n
+  have sub := invertibleMatrices.subset at Algebra.ring(E), n with comm, finiteN
+  have glGroup := generalLinearGroup.group at Algebra.ring(E), n with comm, finiteN
+  have galGroup := galoisGroup.group at E with extension
+  obtain ⟨galOne, idIn, _⟩ := p2ah.galIdentity.facts at E with extension
+  have glCarrier := generalLinearGroup.carrier_eq at Algebra.ring(E), n with comm, finiteN
+  have galCarrier : Group.carrier(galoisGroup(E)) = algebraAutomorphisms(E) by
+    simp [galoisGroup, Group.mk.carrier]
+  have actApply : ∀ σ ∈ algebraAutomorphisms(E), galActionGL(E, n)(σ) = galActionAt(E, n, σ) by
+    intros σ hσ
+    apply p2aa.graph_apply at galActionGL(E, n), algebraAutomorphisms(E), σ, galActionAt(E, n, σ)
+    . intros p hp
+      simp [galActionGL] at hp
+      obtain ⟨τ, hτ, pEq⟩ := hp
+      rw ← pEq
+      exact ⟨τ, hτ, galActionAt(E, n, τ), rfl⟩
+    . intros τ hτ
+      refine ⟨galActionAt(E, n, τ), ?_⟩
+      simp [galActionGL]
+    . intros a b c ab ac
+      simp [galActionGL] at ab
+      simp [galActionGL] at ac
+      obtain ⟨τ1, _, e1⟩ := ab
+      obtain ⟨τ2, _, e2⟩ := ac
+      obtain ⟨a1, b1⟩ := orderedPair.injective with e1
+      obtain ⟨a2, b2⟩ := orderedPair.injective with e2
+      cc
+    . exact hσ
+    . simp [galActionGL]
+  have idMat : ∀ g ∈ invertibleMatrices(Algebra.ring(E), n),
+      matMap(Algebra.ring(E), n, n, identity(algebraCarrier(E)), g) = g by
+    intros g hg
+    have gM := sub with g, hg
+    unfold algebraCarrier
+    exact p2ah.matMap.identity at Algebra.ring(E), n, g with gM
+  unfold GroupActionByAut
+  refine ⟨glGroup, galGroup, ?_, ?_, ?_, ?_⟩
+  . rw [galCarrier, glCarrier]
+    refine ⟨?_, ?_, ?_⟩
+    . unfold RelationBetween
+      unfold Subset
+      intros p hp
+      simp [galActionGL] at hp
+      obtain ⟨σ, hσ, pEq⟩ := hp
+      rw ← pEq
+      obtain ⟨fσ, _⟩ := p2ah.galActionAt.facts at E, n, σ with extension, natural, hσ
+      have v := functionSpace.mem_iff.backward with fσ
+      exact product.pair_membership.backward with ⟨hσ, v⟩
+    . unfold Functional
+      intros x y xy z xz
+      unfold relates at xy
+      unfold relates at xz
+      simp [galActionGL] at xy
+      simp [galActionGL] at xz
+      obtain ⟨g1, _, e1⟩ := xy
+      obtain ⟨g2, _, e2⟩ := xz
+      obtain ⟨a1, b1⟩ := orderedPair.injective with e1
+      obtain ⟨a2, b2⟩ := orderedPair.injective with e2
+      cc
+    . intros σ hσ
+      obtain ⟨fσ, _⟩ := p2ah.galActionAt.facts at E, n, σ with extension, natural, hσ
+      have v := functionSpace.mem_iff.backward with fσ
+      refine ⟨galActionAt(E, n, σ), v, ?_⟩
+      unfold relates
+      simp [galActionGL]
+  . intros σ hσG
+    have hσ : σ ∈ algebraAutomorphisms(E) by
+      rw ← galCarrier
+      exact hσG
+    obtain ⟨ringHom, _, invIn, rightInv, leftInv⟩ := p2ah.galAut.facts at E, σ with extension, hσ
+    obtain ⟨fσ, valσ⟩ := p2ah.galActionAt.facts at E, n, σ with extension, natural, hσ
+    obtain ⟨fτ, valτ⟩ := p2ah.galActionAt.facts at E, n,
+      converse(σ, algebraCarrier(E), algebraCarrier(E)) with extension, natural, invIn
+    obtain ⟨ringHomτ, _, _, _, _⟩ := p2ah.galAut.facts at E,
+      converse(σ, algebraCarrier(E), algebraCarrier(E)) with extension, invIn
+    have idF := identity.function at algebraCarrier(E)
+    rw (actApply with σ, hσ)
+    refine ⟨?_, ?_⟩
+    . unfold GroupHom
+      rw glCarrier
+      refine ⟨glGroup, glGroup, fσ, ?_⟩
+      intros x hx0 y hy0
+      have hx : x ∈ invertibleMatrices(Algebra.ring(E), n) by
+        rw ← glCarrier
+        exact hx0
+      have hy : y ∈ invertibleMatrices(Algebra.ring(E), n) by
+        rw ← glCarrier
+        exact hy0
+      have xyIn := invertibleMatrices.mul_mem at Algebra.ring(E), n, x, y with comm, finiteN, hx, hy
+      have fx := valσ with x, hx
+      have fy := valσ with y, hy
+      have fxIn := FunctionBetween.apply_closed with fσ, hx
+      have fyIn := FunctionBetween.apply_closed with fσ, hy
+      have xM := sub with x, hx
+      have yM := sub with y, hy
+      rw [(generalLinearGroup.mul at Algebra.ring(E), n, x, y with comm, finiteN, hx, hy),
+        (generalLinearGroup.mul at Algebra.ring(E), n, galActionAt(E, n, σ)(x),
+          galActionAt(E, n, σ)(y) with comm, finiteN, fxIn, fyIn),
+        (valσ with matMul(Algebra.ring(E), n, n, n, x, y), xyIn), fx, fy]
+      exact matMap.mul at Algebra.ring(E), Algebra.ring(E), n, n, n, σ, x, y with comm, comm,
+        finiteN, ringHom, xM, yM
+    . rw glCarrier
+      apply Bijective.of_two_sided_inverse with fσ, fτ
+      . intros x hx
+        have xM := sub with x, hx
+        have fxIn := FunctionBetween.apply_closed with fσ, hx
+        rw [(valσ with x, hx), ← (valσ with x, hx), (valτ with galActionAt(E, n, σ)(x), fxIn),
+          (valσ with x, hx)]
+        have agree : ∀ y ∈ Ring.carrier(Algebra.ring(E)), identity(Ring.carrier(Algebra.ring(E)))(y) =
+            converse(σ, algebraCarrier(E), algebraCarrier(E))(σ(y)) by
+          intros y hy
+          have yA : y ∈ algebraCarrier(E) by
+            unfold algebraCarrier
+            exact hy
+          rw (identity.apply at y, Ring.carrier(Algebra.ring(E)) with hy)
+          rw (leftInv with y, yA)
+        have idF2 := identity.function at Ring.carrier(Algebra.ring(E))
+        have composed := p2ah.matMap.compose at Algebra.ring(E), n,
+          converse(σ, algebraCarrier(E), algebraCarrier(E)), σ, identity(Ring.carrier(Algebra.ring(E))), x with
+          comm, ringHomτ, ringHom, idF2, agree, xM
+        rw ← composed
+        exact p2ah.matMap.identity at Algebra.ring(E), n, x with xM
+      . intros x hx
+        have xM := sub with x, hx
+        have fxIn := FunctionBetween.apply_closed with fτ, hx
+        rw [(valτ with x, hx), ← (valτ with x, hx), (valσ with galActionAt(E, n,
+          converse(σ, algebraCarrier(E), algebraCarrier(E)))(x), fxIn), (valτ with x, hx)]
+        have agree : ∀ y ∈ Ring.carrier(Algebra.ring(E)), identity(Ring.carrier(Algebra.ring(E)))(y) =
+            σ(converse(σ, algebraCarrier(E), algebraCarrier(E))(y)) by
+          intros y hy
+          have yA : y ∈ algebraCarrier(E) by
+            unfold algebraCarrier
+            exact hy
+          rw (identity.apply at y, Ring.carrier(Algebra.ring(E)) with hy)
+          rw (rightInv with y, yA)
+        have idF2 := identity.function at Ring.carrier(Algebra.ring(E))
+        have composed := p2ah.matMap.compose at Algebra.ring(E), n, σ,
+          converse(σ, algebraCarrier(E), algebraCarrier(E)), identity(Ring.carrier(Algebra.ring(E))), x with
+          comm, ringHom, ringHomτ, idF2, agree, xM
+        rw ← composed
+        exact p2ah.matMap.identity at Algebra.ring(E), n, x with xM
+  . intros σ hσ0 τ hτ0 x hx0
+    have hσ : σ ∈ algebraAutomorphisms(E) by
+      rw ← galCarrier
+      exact hσ0
+    have hτ : τ ∈ algebraAutomorphisms(E) by
+      rw ← galCarrier
+      exact hτ0
+    have hx : x ∈ invertibleMatrices(Algebra.ring(E), n) by
+      rw ← glCarrier
+      exact hx0
+    have ρG := Group.mul_mem at galoisGroup(E), σ, τ with galGroup, hσ0, hτ0
+    have hρ : Group.mul(galoisGroup(E))(σ, τ) ∈ algebraAutomorphisms(E) by
+      rw ← galCarrier
+      exact ρG
+    obtain ⟨ringHomσ, _, _, _, _⟩ := p2ah.galAut.facts at E, σ with extension, hσ
+    obtain ⟨ringHomτ, _, _, _, _⟩ := p2ah.galAut.facts at E, τ with extension, hτ
+    obtain ⟨_, ρF, _, _, _⟩ := p2ah.galAut.facts at E, Group.mul(galoisGroup(E))(σ, τ) with
+      extension, hρ
+    obtain ⟨fσ, valσ⟩ := p2ah.galActionAt.facts at E, n, σ with extension, natural, hσ
+    obtain ⟨fτ, valτ⟩ := p2ah.galActionAt.facts at E, n, τ with extension, natural, hτ
+    obtain ⟨fρ, valρ⟩ := p2ah.galActionAt.facts at E, n, Group.mul(galoisGroup(E))(σ, τ) with
+      extension, natural, hρ
+    have τxIn := FunctionBetween.apply_closed with fτ, hx
+    rw [(actApply with Group.mul(galoisGroup(E))(σ, τ), hρ), (actApply with σ, hσ),
+      (actApply with τ, hτ)]
+    rw [(valρ with x, hx), (valσ with galActionAt(E, n, τ)(x), τxIn), (valτ with x, hx)]
+    have xM := sub with x, hx
+    unfold algebraCarrier at ρF
+    have agree : ∀ y ∈ Ring.carrier(Algebra.ring(E)),
+        Group.mul(galoisGroup(E))(σ, τ)(y) = σ(τ(y)) by
+      intros y hy
+      have yA : y ∈ algebraCarrier(E) by
+        unfold algebraCarrier
+        exact hy
+      exact galoisGroup.mul_apply at E, σ, τ, y with extension, hσ, hτ, yA
+    exact p2ah.matMap.compose at Algebra.ring(E), n, σ, τ, Group.mul(galoisGroup(E))(σ, τ), x with
+      comm, ringHomσ, ringHomτ, ρF, agree, xM
+  . intros x hx0
+    have hx : x ∈ invertibleMatrices(Algebra.ring(E), n) by
+      rw ← glCarrier
+      exact hx0
+    obtain ⟨_, valId⟩ := p2ah.galActionAt.facts at E, n, identity(algebraCarrier(E)) with
+      extension, natural, idIn
+    rw [galOne, (actApply with identity(algebraCarrier(E)), idIn), (valId with x, hx)]
+    exact idMat with x, hx
+
+-- DescendsTo.iff_comp_inl_eq_evalGL: descending to F′ over k′ is Φ = F′
+-- on GLₙ(k′).
+theorem DescendsTo.self_iff (E n Φ F2 : Set)
+  requires extension : FiniteFieldExtension(E)
+  requires natural : n ∈ ℕ
+  requires hΦ : Φ ∈ groupFunctions(galSemidirect(E, n))
+  requires hF2 : F2 ∈ hallFunctions(Algebra.ring(E))
+  shows DescendsTo(E, selfExtension(E), n, Φ, F2) ↔
+    leftRestrict(E, n, Φ) = evalGL(Algebra.ring(E), n, F2)
+proof
+  have extension0 := extension
+  obtain ⟨extE, _, _⟩ := extension0
+  obtain ⟨oneEq, idIn, order⟩ := p2ah.galIdentity.facts at E with extE
+  have base0 : Algebra.base(selfExtension(E)) = Algebra.ring(E) by
+    simp [selfExtension, Algebra.mk.base]
+  have ring0 : Algebra.ring(selfExtension(E)) = Algebra.ring(E) by
+    simp [selfExtension, Algebra.mk.ring]
+  have map0 : Algebra.map(selfExtension(E)) = identity(algebraCarrier(E)) by
+    simp [selfExtension, Algebra.mk.map]
+  have ext0 := extE
+  obtain ⟨_, _, fieldL⟩ := ext0
+  have comm := Field.to_comm_ring at Algebra.ring(E) with fieldL
+  have finiteN := Finite.natural at n
+  have sub := invertibleMatrices.subset at Algebra.ring(E), n with comm, finiteN
+  have inclusion : ∀ γ ∈ invertibleMatrices(Algebra.ring(E), n),
+      baseInclusion(E, selfExtension(E), n, γ) = (γ, identity(algebraCarrier(E))) by
+    intros γ hγ
+    have γM := sub with γ, hγ
+    have same := p2ah.matMap.identity at Algebra.ring(E), n, γ with γM
+    unfold baseInclusion
+    rw map0
+    unfold algebraCarrier
+    rw same
+  have carrier0 : algebraCarrier(selfExtension(E)) = algebraCarrier(E) by
+    unfold algebraCarrier
+    rw ring0
+  -- the automorphism with fixed field k′ is the identity
+  have fixedId : ∀ σ ∈ algebraAutomorphisms(E), HasFixedField(selfExtension(E), σ) →
+      σ = identity(algebraCarrier(E)) by
+    intros σ hσ fixed
+    obtain ⟨σSpace, _⟩ := algebraAutomorphisms.membership.forward with hσ
+    have σF := functionSpace.mem_iff.forward with σSpace
+    have idF := identity.function at algebraCarrier(E)
+    apply FunctionBetween.ext with σF, idF
+    intros x hx
+    rw (identity.apply at x, algebraCarrier(E) with hx)
+    unfold HasFixedField at fixed
+    have xBase : x ∈ baseImage(selfExtension(E)) by
+      unfold baseImage
+      rw [base0, map0]
+      have xR : x ∈ Ring.carrier(Algebra.ring(E)) by
+        unfold algebraCarrier at hx
+        exact hx
+      have mem : ∃ a ∈ Ring.carrier(Algebra.ring(E)), identity(algebraCarrier(E))(a) = x by
+        refine ⟨x, xR, ?_⟩
+        exact identity.apply at x, algebraCarrier(E) with hx
+      simp
+    rw fixed at xBase
+    simp [fixedPointsOf] at xBase
+    obtain ⟨_, fx⟩ := xBase
+    exact fx
+  have fixedOne : HasFixedField(selfExtension(E), identity(algebraCarrier(E))) by
+    unfold HasFixedField
+    ext x
+    constructor
+    . intro hx
+      unfold baseImage at hx
+      rw [base0, map0] at hx
+      simp at hx
+      obtain ⟨a, aR, aEq⟩ := hx
+      have aA : a ∈ algebraCarrier(E) by
+        unfold algebraCarrier
+        exact aR
+      rw (identity.apply at a, algebraCarrier(E) with aA) at aEq
+      rw ← aEq
+      simp [fixedPointsOf]
+    . intro hx
+      simp [fixedPointsOf] at hx
+      obtain ⟨xA, _⟩ := hx
+      rw carrier0 at xA
+      unfold baseImage
+      rw [base0, map0]
+      have xR : x ∈ Ring.carrier(Algebra.ring(E)) by
+        unfold algebraCarrier at xA
+        exact xA
+      have mem : ∃ a ∈ Ring.carrier(Algebra.ring(E)), identity(algebraCarrier(E))(a) = x by
+        refine ⟨x, xR, ?_⟩
+        exact identity.apply at x, algebraCarrier(E) with xA
+      simp
+  have power : ∀ g ∈ invertibleMatrices(Algebra.ring(E), n),
+      groupPow(galSemidirect(E, n), (g, identity(algebraCarrier(E))),
+        elementOrder(galoisGroup(E), identity(algebraCarrier(E)))) =
+        (g, identity(algebraCarrier(E))) by
+    intros g hg
+    rw order
+    exact p2ah.galSemidirect.pow_one at E, n, g with extE, natural, hg
+  constructor
+  . intro descends
+    have values : ∀ g ∈ invertibleMatrices(Algebra.ring(E), n),
+        Φ((g, identity(algebraCarrier(E)))) = F2((n, g)) by
+      intros g hg
+      have hg0 : g ∈ invertibleMatrices(Algebra.base(selfExtension(E)), n) by
+        rw base0
+        exact hg
+      have eq : groupPow(galSemidirect(E, n), (g, identity(algebraCarrier(E))),
+          elementOrder(galoisGroup(E), identity(algebraCarrier(E)))) =
+          baseInclusion(E, selfExtension(E), n, g) by
+        rw [(power with g, hg), (inclusion with g, hg)]
+      unfold DescendsTo at descends
+      exact descends with identity(algebraCarrier(E)), idIn, fixedOne, g, hg, g, hg0, eq
+    ext p
+    constructor
+    . intro hp
+      simp [leftRestrict] at hp
+      obtain ⟨g, hg, pEq⟩ := hp
+      rw ← pEq
+      rw (values with g, hg)
+      simp [evalGL]
+    . intro hp
+      simp [evalGL] at hp
+      obtain ⟨g, hg, pEq⟩ := hp
+      rw ← pEq
+      rw ← (values with g, hg)
+      simp [leftRestrict]
+  . intro same
+    unfold DescendsTo
+    intros σ hσ fixed g hg γ hγ eq
+    have σId := fixedId with σ, hσ, fixed
+    rw σId at eq
+    rw σId
+    have γR : γ ∈ invertibleMatrices(Algebra.ring(E), n) by
+      rw base0 at hγ
+      exact hγ
+    rw [(power with g, hg), (inclusion with γ, γR)] at eq
+    obtain ⟨gγ, _⟩ := orderedPair.injective with eq
+    have member : (g, Φ((g, identity(algebraCarrier(E))))) ∈ leftRestrict(E, n, Φ) by
+      simp [leftRestrict]
+    rw same at member
+    simp [evalGL] at member
+    obtain ⟨h, _, hEq⟩ := member
+    obtain ⟨hg2, vEq⟩ := orderedPair.injective with hEq
+    rw [← vEq, hg2, gγ]
+
+-- Helpers (p2ah): the zero class function as a virtual character, the
+-- coefficients 0 and 1, the finite group GLₙ(k′) ⋊ Gal(k′/k), and the
+-- value of 𝟙 on GLₙ.
+theorem p2ah.virtual.zero (Z G f : Set)
+  requires hZ : complexZero ∈ Z
+  requires hf : IsChar(G, f)
+  shows Group.carrier(G) × {complexZero} ∈ virtualChars(Z, G)
+proof
+  obtain ⟨abelian, gc, _, _⟩ := p2aa.complexAdditive_facts
+  have hf0 := hf
+  obtain ⟨fF, _⟩ := hf0
+  have oneN : (1:N) ∈ ℕ by typecheck
+  have zeroIn : (0:N) ∈ (1:N) by simp
+  obtain ⟨cFn, cV⟩ := p2aa.const_laws at 1, complexZero, Z with hZ
+  obtain ⟨xFn, xV⟩ := p2aa.const_laws at 1, f, groupFunctions(G) with fF
+  have zeroC : complexZero ∈ complexCarrier by typecheck
+  obtain ⟨zFn, zV⟩ := p2aa.const_laws at Group.carrier(G), complexZero, complexCarrier with zeroC
+  have zF : Group.carrier(G) × {complexZero} ∈ groupFunctions(G) by
+    unfold groupFunctions
+    exact functionSpace.mem_iff.backward with zFn
+  have oneSet : (1:N) = {(0:N)}
+    ext y
+    simp
+  apply virtualChars.membership.backward
+  refine ⟨zF, ?_⟩
+  unfold VirtualChar
+  refine ⟨zF, 1, oneN, 1 × {complexZero}, (functionSpace.mem_iff.backward with cFn), 1 × {f},
+    (functionSpace.mem_iff.backward with xFn), ?_, ?_⟩
+  . intros i hi
+    rw (xV with i, hi)
+    exact hf
+  . intros g hg
+    have fg := p2aa.function_value at G, f, g with fF, hg
+    have t0 := p2aa.virtualTerms_apply at 1, 1 × {complexZero}, 1 × {f}, g, 0 with zeroIn
+    rw [(cV with 0, zeroIn), (xV with 0, zeroIn)] at t0
+    have tIn : virtualCharTerms(1, 1 × {complexZero}, 1 × {f}, g)((0:N)) ∈
+        Group.carrier(complexAdditiveGroup)
+      rw [gc, t0]
+      typecheck
+    have single := groupFiniteSum.singleton at complexAdditiveGroup, (0:N),
+      virtualCharTerms(1, 1 × {complexZero}, 1 × {f}, g) with abelian, tIn
+    have zero : ℂ[complexZero * f(g)] = complexZero by ring
+    rw (zV with g, hg)
+    unfold csLGSum
+    cc [oneSet, single, t0, zero]
+
+theorem p2ah.coefficients.mem (Z : Set)
+  requires hZ : Z = natComplexes ∨ Z = intComplexes
+  shows complexZero ∈ Z ∧ complexOne ∈ Z
+proof
+  have n0 : csLGNat((0:N)) = complexZero by
+    unfold csLGNat
+    rw [realNat.zero, complexOfReal.zero]
+  have n1 : csLGNat((1:N)) = complexOne by
+    unfold csLGNat
+    rw [realNat.one, complexOfReal.one]
+  have zNat : (0:N) ∈ ℕ by typecheck
+  have oNat : (1:N) ∈ ℕ by typecheck
+  rcases hZ with zN | zI
+  . rw zN
+    refine ⟨?_, ?_⟩
+    . simp [natComplexes]
+    . simp [natComplexes]
+  . rw zI
+    have i0 := realInt.nat at 0
+    have i1 := realInt.nat at 1
+    have z0 : complexOfReal(realInt(integerOfNat((0:N)))) = complexZero by
+      rw [i0, realNat.zero, complexOfReal.zero]
+    have z1 : complexOfReal(realInt(integerOfNat((1:N)))) = complexOne by
+      rw [i1, realNat.one, complexOfReal.one]
+    have a0 : integerOfNat((0:N)) ∈ ℤ by typecheck
+    have a1 : integerOfNat((1:N)) ∈ ℤ by typecheck
+    refine ⟨?_, ?_⟩
+    . simp [intComplexes]
+    . simp [intComplexes]
+
+theorem p2ah.galSemidirect.finite (E m : Set)
+  requires extension : FiniteFieldExtension(E)
+  requires natural : m ∈ ℕ
+  shows FiniteGroup(galSemidirect(E, m)) ∧
+    Group.carrier(galSemidirect(E, m)) =
+      invertibleMatrices(Algebra.ring(E), m) × algebraAutomorphisms(E)
+proof
+  have ext0 := extension
+  obtain ⟨extE, _, finL⟩ := ext0
+  obtain ⟨fieldL, finCarrier⟩ := finL
+  have comm := Field.to_comm_ring at Algebra.ring(E) with fieldL
+  have finiteM := Finite.natural at m
+  have sub := invertibleMatrices.subset at Algebra.ring(E), m with comm, finiteM
+  have action := p2ah.galActionGL.action at E, m with extE, natural
+  have group := p2ah.semidirect.group with action
+  have glCarrier := generalLinearGroup.carrier_eq at Algebra.ring(E), m with comm, finiteM
+  have galCarrier : Group.carrier(galoisGroup(E)) = algebraAutomorphisms(E) by
+    simp [galoisGroup, Group.mk.carrier]
+  have carrierEq : Group.carrier(galSemidirect(E, m)) =
+      invertibleMatrices(Algebra.ring(E), m) × algebraAutomorphisms(E) by
+    unfold galSemidirect
+    simp [semidirectGroup, Group.mk.carrier]
+  have finSq := Finite.product at m, m with finiteM, finiteM
+  have finFns := functionSpace.finite at m × m, Ring.carrier(Algebra.ring(E)) with finSq, finCarrier
+  have matEq := matrixSpace.eq at Algebra.ring(E), m, m
+  have subFns : invertibleMatrices(Algebra.ring(E), m) ⊆ functionSpace(m × m, Ring.carrier(Algebra.ring(E))) by
+    rw ← matEq
+    exact sub
+  have finGL := Finite.subset with finFns, subFns
+  have finA : Finite(algebraCarrier(E)) by
+    unfold algebraCarrier
+    exact finCarrier
+  have finAuts := functionSpace.finite at algebraCarrier(E), algebraCarrier(E) with finA, finA
+  have subAuts : algebraAutomorphisms(E) ⊆ functionSpace(algebraCarrier(E), algebraCarrier(E)) by
+    intros σ hσ
+    obtain ⟨σSpace, _⟩ := algebraAutomorphisms.membership.forward with hσ
+    exact σSpace
+  have finAut := Finite.subset with finAuts, subAuts
+  have finProd := Finite.product with finGL, finAut
+  have groupG : Group(galSemidirect(E, m)) by
+    unfold galSemidirect
+    exact group
+  refine ⟨?_, carrierEq⟩
+  unfold FiniteGroup
+  rw carrierEq
+  exact ⟨groupG, finProd⟩
+
+theorem p2ah.constOne.value (K m γ : Set)
+  requires field : Field(K)
+  requires natural : m ∈ ℕ
+  requires hγ : γ ∈ invertibleMatrices(K, m)
+  shows (m, γ) ∈ squareMatrixPairs(K) ∧ constOne(K)((m, γ)) = complexOne
+proof
+  have comm := Field.to_comm_ring at K with field
+  have finiteM := Finite.natural at m
+  have sub := invertibleMatrices.subset at K, m with comm, finiteM
+  have γM := sub with γ, hγ
+  have pIn := p2aa.squarePairs_cover at K, m with natural, γ, γM
+  have oneC : complexOne ∈ complexCarrier by typecheck
+  obtain ⟨_, values⟩ := p2aa.const_laws at squareMatrixPairs(K), complexOne, complexCarrier with oneC
+  refine ⟨pIn, ?_⟩
+  unfold constOne
+  exact values with (m, γ), pIn
+
+-- Helpers (p2ah): conjugation by (P, 1) in GLₙ(k′) ⋊ Gal(k′/k).
+theorem p2ah.galSemidirect.conj (E m P A : Set)
+  requires extension : FieldExtension(E)
+  requires natural : m ∈ ℕ
+  requires hP : P ∈ invertibleMatrices(Algebra.ring(E), m)
+  requires hA : A ∈ invertibleMatrices(Algebra.ring(E), m)
+  shows Group.mul(galSemidirect(E, m))(Group.mul(galSemidirect(E, m))((P, identity(algebraCarrier(E))),
+      (A, identity(algebraCarrier(E)))), Group.inv(galSemidirect(E, m))((P, identity(algebraCarrier(E))))) =
+    (matConj(Algebra.ring(E), m, P, A), identity(algebraCarrier(E)))
+proof
+  have ext0 := extension
+  obtain ⟨_, _, fieldL⟩ := ext0
+  have comm := Field.to_comm_ring at Algebra.ring(E) with fieldL
+  have finiteM := Finite.natural at m
+  have action := p2ah.galActionGL.action at E, m with extension, natural
+  have action0 := action
+  obtain ⟨glGroup, galGroup, _, _, _, unitLaw⟩ := action0
+  obtain ⟨galOne, idIn, _⟩ := p2ah.galIdentity.facts at E with extension
+  have glCarrier := generalLinearGroup.carrier_eq at Algebra.ring(E), m with comm, finiteM
+  have galCarrier : Group.carrier(galoisGroup(E)) = algebraAutomorphisms(E) by
+    simp [galoisGroup, Group.mk.carrier]
+  have mulEq : Group.mul(galSemidirect(E, m)) = semidirectMul(generalLinearGroup(Algebra.ring(E), m),
+      galoisGroup(E), galActionGL(E, m)) by
+    simp [galSemidirect, semidirectGroup, Group.mk.mul]
+  have invEq : Group.inv(galSemidirect(E, m)) = semidirectInv(generalLinearGroup(Algebra.ring(E), m),
+      galoisGroup(E), galActionGL(E, m)) by
+    simp [galSemidirect, semidirectGroup, Group.mk.inv]
+  have PG : P ∈ Group.carrier(generalLinearGroup(Algebra.ring(E), m)) by
+    rw glCarrier
+    exact hP
+  have AG : A ∈ Group.carrier(generalLinearGroup(Algebra.ring(E), m)) by
+    rw glCarrier
+    exact hA
+  have idG : identity(algebraCarrier(E)) ∈ Group.carrier(galoisGroup(E)) by
+    rw galCarrier
+    exact idIn
+  have PC : (P, identity(algebraCarrier(E))) ∈
+      p2ahSdCarrier(generalLinearGroup(Algebra.ring(E), m), galoisGroup(E)) by
+    unfold p2ahSdCarrier
+    exact product.pair_membership.backward with ⟨PG, idG⟩
+  have AC : (A, identity(algebraCarrier(E))) ∈
+      p2ahSdCarrier(generalLinearGroup(Algebra.ring(E), m), galoisGroup(E)) by
+    unfold p2ahSdCarrier
+    exact product.pair_membership.backward with ⟨AG, idG⟩
+  have PAC := p2ah.sdValue.mem with action, PC, AC
+  have PiC := p2ah.sdInvValue.mem with action, PC
+  have act : ∀ x ∈ Group.carrier(generalLinearGroup(Algebra.ring(E), m)),
+      galActionGL(E, m)(identity(algebraCarrier(E)))(x) = x by
+    intros x hx
+    rw ← galOne
+    exact unitLaw with x, hx
+  have idInv : Group.inv(galoisGroup(E))(identity(algebraCarrier(E))) = identity(algebraCarrier(E)) by
+    rw ← galOne
+    exact inv_one at galoisGroup(E) with galGroup
+  have idMul : Group.mul(galoisGroup(E))(identity(algebraCarrier(E)), identity(algebraCarrier(E))) =
+      identity(algebraCarrier(E)) by
+    have l := mul_one at galoisGroup(E), identity(algebraCarrier(E)) with galGroup, idG
+    rw galOne at l
+    exact l
+  have PiG := Group.inv_mem at generalLinearGroup(Algebra.ring(E), m), P with glGroup, PG
+  have PAG := Group.mul_mem at generalLinearGroup(Algebra.ring(E), m), P, A with glGroup, PG, AG
+  rw [mulEq, invEq]
+  rw (p2ah.semidirectInv.apply with action, PC)
+  unfold call2
+  rw (p2ah.semidirectMul.apply with action, PC, AC)
+  rw (p2ah.semidirectMul.apply with action, PAC, PiC)
+  unfold p2ahSdValue
+  unfold p2ahSdInvValue
+  simp [fst.pair, snd.pair]
+  rw [(act with A, AG), (act with Group.inv(generalLinearGroup(Algebra.ring(E), m))(P), PiG),
+    (act with Group.inv(generalLinearGroup(Algebra.ring(E), m))(P), PiG)]
+  have invP := generalLinearGroup.inverse at Algebra.ring(E), m, P with comm, finiteM, hP
+  have PiI : matInverse(Algebra.ring(E), m, P) ∈ invertibleMatrices(Algebra.ring(E), m) by
+    rw ← invP
+    rw ← glCarrier
+    exact PiG
+  have PAI := invertibleMatrices.mul_mem at Algebra.ring(E), m, P, A with comm, finiteM, hP, hA
+  have m1 := generalLinearGroup.mul at Algebra.ring(E), m, P, A with comm, finiteM, hP, hA
+  have m2 := generalLinearGroup.mul at Algebra.ring(E), m, matMul(Algebra.ring(E), m, m, m, P, A),
+    matInverse(Algebra.ring(E), m, P) with comm, finiteM, PAI, PiI
+  unfold matConj
+  rw [invP, m1, m2]
+
+-- The pairs (n, A) of the Hall functions.
+theorem p2ah.squarePairs.parts (K p : Set)
+  requires hp : p ∈ squareMatrixPairs(K)
+  shows ∃ n ∈ ℕ, ∃ A ∈ matrixSpace(K, n, n), p = (n, A)
+proof
+  unfold squareMatrixPairs at hp
+  obtain ⟨S, hS, pS⟩ := union.membership.forward with hp
+  simp [squareMatrixFamily] at hS
+  obtain ⟨n, hn, SEq⟩ := hS
+  rw ← SEq at pS
+  obtain ⟨_, a, ha, A, hA, pEq⟩ := product.membership.forward with pS
+  have aEq := singleton.membership.forward with ha
+  rw aEq at pEq
+  exact ⟨n, hn, A, hA, pEq⟩
+
+-- The virtual characters of GLₘ(k′) ⋊ Gal(k′/k) descending to F, a chosen
+-- one, and the class function (m, g) ↦ Φₘ(g, 1) on GLₘ(k′), 0 off GLₘ(k′).
+def p2ahDescents (E Z F m : Set) : Set :=
+  { Φ ∈ virtualChars(Z, galSemidirect(E, m)) | DescendsTo(E, E, m, Φ, F) }
+
+def p2ahChosen (E Z F m : Set) : Set := choose(p2ahDescents(E, Z, F, m))
+
+def p2ahLiftValue (E Z F p : Set) : Set :=
+  ⋃({ c ∈ complexCarrier |
+    (snd(p) ∈ invertibleMatrices(Algebra.ring(E), fst(p)) ∧
+      c = p2ahChosen(E, Z, F, fst(p))((snd(p), identity(algebraCarrier(E))))) ∨
+    (snd(p) ∉ invertibleMatrices(Algebra.ring(E), fst(p)) ∧ c = complexZero) })
+
+def p2ahLiftFn (E Z F : Set) : Set :=
+  { (p, p2ahLiftValue(E, Z, F, p)) | p ∈ squareMatrixPairs(Algebra.ring(E)) }
+
+theorem p2ah.liftValue.cases (E Z F p : Set)
+  requires value : p2ahChosen(E, Z, F, fst(p))((snd(p), identity(algebraCarrier(E)))) ∈ complexCarrier
+  shows (snd(p) ∈ invertibleMatrices(Algebra.ring(E), fst(p)) →
+      p2ahLiftValue(E, Z, F, p) = p2ahChosen(E, Z, F, fst(p))((snd(p), identity(algebraCarrier(E))))) ∧
+    (snd(p) ∉ invertibleMatrices(Algebra.ring(E), fst(p)) → p2ahLiftValue(E, Z, F, p) = complexZero)
+proof
+  have zeroIn : complexZero ∈ complexCarrier by typecheck
+  unfold p2ahLiftValue
+  refine ⟨?_, ?_⟩
+  . intro yes
+    apply p2aa.union_of_unique
+    . refine ⟨value, ?_⟩
+      left
+      exact ⟨yes, rfl⟩
+    . intros v hv
+      obtain ⟨_, alternatives⟩ := hv
+      rcases alternatives with ⟨_, vEq⟩ | ⟨no, _⟩
+      . exact vEq
+      . exfalso
+        exact no with yes
+  . intro no
+    apply p2aa.union_of_unique
+    . refine ⟨zeroIn, ?_⟩
+      right
+      exact ⟨no, rfl⟩
+    . intros v hv
+      obtain ⟨_, alternatives⟩ := hv
+      rcases alternatives with ⟨yes, _⟩ | ⟨_, vEq⟩
+      . exfalso
+        exact no with yes
+      . exact vEq
+
+theorem p2ah.liftValue.off (E Z F p : Set)
+  requires no : snd(p) ∉ invertibleMatrices(Algebra.ring(E), fst(p))
+  shows p2ahLiftValue(E, Z, F, p) = complexZero
+proof
+  have zeroIn : complexZero ∈ complexCarrier by typecheck
+  unfold p2ahLiftValue
+  apply p2aa.union_of_unique
+  . refine ⟨zeroIn, ?_⟩
+    right
+    exact ⟨no, rfl⟩
+  . intros v hv
+    obtain ⟨_, alternatives⟩ := hv
+    rcases alternatives with ⟨yes, _⟩ | ⟨_, vEq⟩
+    . exfalso
+      exact no with yes
+    . exact vEq
+
+-- Lift.exists_lift_of_descendsTo: if for every m some virtual character
+-- descends to F over k, then F lifts to some F′.
+theorem ShintaniLift.of_descends (Z E F : Set)
+  requires extension : FiniteFieldExtension(E)
+  requires hF : F ∈ hallFunctions(Algebra.base(E))
+  requires descends : ∀ m ∈ ℕ, ∃ Φ ∈ virtualChars(Z, galSemidirect(E, m)),
+    DescendsTo(E, E, m, Φ, F)
+  shows ∃ G ∈ hallFunctions(Algebra.ring(E)), ShintaniLift(Z, E, F, G)
+proof
+  have ext0 := extension
+  obtain ⟨extE, _, finL⟩ := ext0
+  obtain ⟨fieldL, _⟩ := finL
+  have comm := Field.to_comm_ring at Algebra.ring(E) with fieldL
+  obtain ⟨_, idIn, _⟩ := p2ah.galIdentity.facts at E with extE
+  -- the chosen descents
+  have chosen : ∀ m ∈ ℕ, p2ahChosen(E, Z, F, m) ∈ virtualChars(Z, galSemidirect(E, m)) ∧
+      DescendsTo(E, E, m, p2ahChosen(E, Z, F, m), F) by
+    intros m hm
+    obtain ⟨Φ, hΦ, dΦ⟩ := descends with m, hm
+    have inh : Nonempty(p2ahDescents(E, Z, F, m)) by
+      unfold Nonempty
+      refine ⟨Φ, ?_⟩
+      simp [p2ahDescents]
+    have mem := choose.member at p2ahDescents(E, Z, F, m) with inh
+    have mem2 : p2ahChosen(E, Z, F, m) ∈ p2ahDescents(E, Z, F, m) by
+      unfold p2ahChosen
+      exact mem
+    simp [p2ahDescents] at mem2
+    exact mem2
+  have chosenIn : ∀ m ∈ ℕ, ∀ g ∈ invertibleMatrices(Algebra.ring(E), m),
+      p2ahChosen(E, Z, F, m)((g, identity(algebraCarrier(E)))) ∈ complexCarrier by
+    intros m hm g hg
+    obtain ⟨v, _⟩ := chosen with m, hm
+    simp [virtualChars] at v
+    obtain ⟨vF, _⟩ := v
+    unfold groupFunctions at vF
+    have vFn := functionSpace.mem_iff.forward with vF
+    obtain ⟨_, carrierEq⟩ := p2ah.galSemidirect.finite at E, m with extension, hm
+    have pairIn : (g, identity(algebraCarrier(E))) ∈ Group.carrier(galSemidirect(E, m)) by
+      rw carrierEq
+      exact product.pair_membership.backward with ⟨hg, idIn⟩
+    exact FunctionBetween.apply_closed with vFn, pairIn
+  -- the values of G
+  have zeroC : complexZero ∈ complexCarrier by typecheck
+  have valueIn : ∀ p ∈ squareMatrixPairs(Algebra.ring(E)), p2ahLiftValue(E, Z, F, p) ∈ complexCarrier by
+    intros p hp
+    obtain ⟨m, hm, A, hA, pEq⟩ := p2ah.squarePairs.parts at Algebra.ring(E), p with hp
+    rw pEq
+    by_cases inv : A ∈ invertibleMatrices(Algebra.ring(E), m)
+    . have v := chosenIn with m, hm, A, inv
+      have v2 : p2ahChosen(E, Z, F, fst((m, A)))((snd((m, A)), identity(algebraCarrier(E)))) ∈
+          complexCarrier by
+        rw [fst.pair, snd.pair]
+        exact v
+      obtain ⟨yes, _⟩ := p2ah.liftValue.cases at E, Z, F, (m, A) with v2
+      have A2 : snd((m, A)) ∈ invertibleMatrices(Algebra.ring(E), fst((m, A))) by
+        rw [fst.pair, snd.pair]
+        exact inv
+      rw (yes with A2)
+      exact v2
+    . have A2 : snd((m, A)) ∉ invertibleMatrices(Algebra.ring(E), fst((m, A))) by
+        rw [fst.pair, snd.pair]
+        exact inv
+      rw (p2ah.liftValue.off at E, Z, F, (m, A) with A2)
+      exact zeroC
+  have Gfn : p2ahLiftFn(E, Z, F) : squareMatrixPairs(Algebra.ring(E)) → complexCarrier by
+    refine ⟨?_, ?_, ?_⟩
+    . unfold RelationBetween
+      unfold Subset
+      intros q hq
+      simp [p2ahLiftFn] at hq
+      obtain ⟨r, hr, qEq⟩ := hq
+      rw ← qEq
+      have v := valueIn with r, hr
+      exact product.pair_membership.backward with ⟨hr, v⟩
+    . unfold Functional
+      intros x y xy z xz
+      unfold relates at xy
+      unfold relates at xz
+      simp [p2ahLiftFn] at xy
+      simp [p2ahLiftFn] at xz
+      obtain ⟨r1, _, e1⟩ := xy
+      obtain ⟨r2, _, e2⟩ := xz
+      obtain ⟨a1, b1⟩ := orderedPair.injective with e1
+      obtain ⟨a2, b2⟩ := orderedPair.injective with e2
+      cc
+    . intros r hr
+      have v := valueIn with r, hr
+      refine ⟨p2ahLiftValue(E, Z, F, r), v, ?_⟩
+      unfold relates
+      simp [p2ahLiftFn]
+  have Gapply : ∀ p ∈ squareMatrixPairs(Algebra.ring(E)), p2ahLiftFn(E, Z, F)(p) = p2ahLiftValue(E, Z, F, p) by
+    intros p hp
+    have rel : relates(p2ahLiftFn(E, Z, F), p, p2ahLiftValue(E, Z, F, p)) by
+      unfold relates
+      simp [p2ahLiftFn]
+    exact FunctionBetween.apply_value with Gfn, hp, rel
+  have onGL : ∀ m ∈ ℕ, ∀ g ∈ invertibleMatrices(Algebra.ring(E), m),
+      p2ahLiftFn(E, Z, F)((m, g)) = p2ahChosen(E, Z, F, m)((g, identity(algebraCarrier(E)))) by
+    intros m hm g hg
+    obtain ⟨pIn, _⟩ := p2ah.constOne.value at Algebra.ring(E), m, g with fieldL, hm, hg
+    have v := chosenIn with m, hm, g, hg
+    rw (Gapply with (m, g), pIn)
+    have v2 : p2ahChosen(E, Z, F, fst((m, g)))((snd((m, g)), identity(algebraCarrier(E)))) ∈
+        complexCarrier by
+      rw [fst.pair, snd.pair]
+      exact v
+    obtain ⟨yes, _⟩ := p2ah.liftValue.cases at E, Z, F, (m, g) with v2
+    have g2 : snd((m, g)) ∈ invertibleMatrices(Algebra.ring(E), fst((m, g))) by
+      rw [fst.pair, snd.pair]
+      exact hg
+    rw (yes with g2)
+    rw [fst.pair, snd.pair]
+  have offGL : ∀ m ∈ ℕ, ∀ A ∈ matrixSpace(Algebra.ring(E), m, m),
+      A ∉ invertibleMatrices(Algebra.ring(E), m) → p2ahLiftFn(E, Z, F)((m, A)) = complexZero by
+    intros m hm A hA inv
+    have pIn := p2aa.squarePairs_cover at Algebra.ring(E), m with hm, A, hA
+    rw (Gapply with (m, A), pIn)
+    have A2 : snd((m, A)) ∉ invertibleMatrices(Algebra.ring(E), fst((m, A))) by
+      rw [fst.pair, snd.pair]
+      exact inv
+    exact p2ah.liftValue.off at E, Z, F, (m, A) with A2
+  have Ghall : p2ahLiftFn(E, Z, F) ∈ hallFunctions(Algebra.ring(E)) by
+    apply hallFunctions.membership.backward
+    refine ⟨(functionSpace.mem_iff.backward with Gfn), ?_⟩
+    unfold ConjInvariant
+    intros n hn A hA P hP
+    have finiteN := Finite.natural at n
+    obtain ⟨cM, iff⟩ := p2aa.matConj_invertible at Algebra.ring(E), n, P, A with comm, finiteN, hP, hA
+    by_cases inv : A ∈ invertibleMatrices(Algebra.ring(E), n)
+    . have cInv := iff.forward with inv
+      rw [(onGL with n, hn, matConj(Algebra.ring(E), n, P, A), cInv), (onGL with n, hn, A, inv)]
+      rw ← (p2ah.galSemidirect.conj at E, n, P, A with extE, hn, hP, inv)
+      obtain ⟨v, _⟩ := chosen with n, hn
+      obtain ⟨finG, carrierEq⟩ := p2ah.galSemidirect.finite at E, n with extension, hn
+      have finG0 := finG
+      obtain ⟨groupG, _⟩ := finG0
+      obtain ⟨_, cls⟩ := virtualChars.class_function at Z, galSemidirect(E, n),
+        p2ahChosen(E, Z, F, n) with groupG, v
+      have AIn : (A, identity(algebraCarrier(E))) ∈ Group.carrier(galSemidirect(E, n)) by
+        rw carrierEq
+        exact product.pair_membership.backward with ⟨inv, idIn⟩
+      have PIn : (P, identity(algebraCarrier(E))) ∈ Group.carrier(galSemidirect(E, n)) by
+        rw carrierEq
+        exact product.pair_membership.backward with ⟨hP, idIn⟩
+      exact cls with (A, identity(algebraCarrier(E))), AIn, (P, identity(algebraCarrier(E))), PIn
+    . have cNot : matConj(Algebra.ring(E), n, P, A) ∉ invertibleMatrices(Algebra.ring(E), n) by
+        intro cInv
+        exact inv with (iff.backward with cInv)
+      rw [(offGL with n, hn, matConj(Algebra.ring(E), n, P, A), cM, cNot), (offGL with n, hn, A, hA, inv)]
+  refine ⟨p2ahLiftFn(E, Z, F), Ghall, ?_⟩
+  unfold ShintaniLift
+  intros m hm
+  obtain ⟨v, d⟩ := chosen with m, hm
+  have v0 := v
+  simp [virtualChars] at v0
+  obtain ⟨vF, _⟩ := v0
+  unfold HasCommonLift
+  refine ⟨p2ahChosen(E, Z, F, m), v, d, ?_⟩
+  apply (DescendsTo.self_iff at E, m, p2ahChosen(E, Z, F, m), p2ahLiftFn(E, Z, F) with extension, hm,
+    vF, Ghall).backward
+  ext q
+  constructor
+  . intro hq
+    simp [leftRestrict] at hq
+    obtain ⟨g, hg, qEq⟩ := hq
+    rw ← qEq
+    rw ← (onGL with m, hm, g, hg)
+    simp [evalGL]
+  . intro hq
+    simp [evalGL] at hq
+    obtain ⟨g, hg, qEq⟩ := hq
+    rw ← qEq
+    rw (onGL with m, hm, g, hg)
+    simp [leftRestrict]
+
+-- Helpers (p2ah): the first projection (g, σ) ↦ g of GLₙ(k′) ⋊ Gal(k′/k).
+def p2ahFirst (E n : Set) : Set := { (s, fst(s)) | s ∈ Group.carrier(galSemidirect(E, n)) }
+
+theorem p2ah.first.hom (E n : Set)
+  requires extension : FiniteFieldExtension(E)
+  requires natural : n ∈ ℕ
+  requires trivial : algebraAutomorphisms(E) = {identity(algebraCarrier(E))}
+  shows GroupHom(p2ahFirst(E, n), galSemidirect(E, n), generalLinearGroup(Algebra.ring(E), n)) ∧
+    ∀ g ∈ invertibleMatrices(Algebra.ring(E), n), ∀ σ ∈ algebraAutomorphisms(E),
+      p2ahFirst(E, n)((g, σ)) = g
+proof
+  have ext0 := extension
+  obtain ⟨extE, _, finL⟩ := ext0
+  obtain ⟨fieldL, _⟩ := finL
+  have comm := Field.to_comm_ring at Algebra.ring(E) with fieldL
+  have finiteM := Finite.natural at n
+  obtain ⟨finG, carrierEq⟩ := p2ah.galSemidirect.finite at E, n with extension, natural
+  have finG0 := finG
+  obtain ⟨groupG, _⟩ := finG0
+  have glGroup := generalLinearGroup.group at Algebra.ring(E), n with comm, finiteM
+  have glCarrier := generalLinearGroup.carrier_eq at Algebra.ring(E), n with comm, finiteM
+  have action := p2ah.galActionGL.action at E, n with extE, natural
+  have action0 := action
+  obtain ⟨_, _, _, _, _, unitLaw⟩ := action0
+  obtain ⟨galOne, idIn, _⟩ := p2ah.galIdentity.facts at E with extE
+  have fun : p2ahFirst(E, n) : Group.carrier(galSemidirect(E, n)) →
+      Group.carrier(generalLinearGroup(Algebra.ring(E), n)) by
+    refine ⟨?_, ?_, ?_⟩
+    . unfold RelationBetween
+      unfold Subset
+      intros p hp
+      simp [p2ahFirst] at hp
+      obtain ⟨t, ht, pEq⟩ := hp
+      rw ← pEq
+      have ht2 := ht
+      rw carrierEq at ht2
+      obtain ⟨_, a, ha, b, _, tEq⟩ := product.membership.forward with ht2
+      have fstIn : fst(t) ∈ Group.carrier(generalLinearGroup(Algebra.ring(E), n)) by
+        rw [tEq, fst.pair, glCarrier]
+        exact ha
+      exact product.pair_membership.backward with ⟨ht, fstIn⟩
+    . unfold Functional
+      intros x y xy z xz
+      unfold relates at xy
+      unfold relates at xz
+      simp [p2ahFirst] at xy
+      simp [p2ahFirst] at xz
+      obtain ⟨t1, _, e1⟩ := xy
+      obtain ⟨t2, _, e2⟩ := xz
+      obtain ⟨a1, b1⟩ := orderedPair.injective with e1
+      obtain ⟨a2, b2⟩ := orderedPair.injective with e2
+      cc
+    . intros t ht
+      have ht2 := ht
+      rw carrierEq at ht2
+      obtain ⟨_, a, ha, b, _, tEq⟩ := product.membership.forward with ht2
+      have fstIn : fst(t) ∈ Group.carrier(generalLinearGroup(Algebra.ring(E), n)) by
+        rw [tEq, fst.pair, glCarrier]
+        exact ha
+      refine ⟨fst(t), fstIn, ?_⟩
+      unfold relates
+      simp [p2ahFirst]
+      exact ⟨t, ht, rfl⟩
+  have value : ∀ t ∈ Group.carrier(galSemidirect(E, n)), p2ahFirst(E, n)(t) = fst(t) by
+    intros t ht
+    have rel : relates(p2ahFirst(E, n), t, fst(t)) by
+      unfold relates
+      simp [p2ahFirst]
+    exact FunctionBetween.apply_value with fun, ht, rel
+  have pairIn : ∀ g ∈ invertibleMatrices(Algebra.ring(E), n), ∀ σ ∈ algebraAutomorphisms(E),
+      (g, σ) ∈ Group.carrier(galSemidirect(E, n)) by
+    intros g hg σ hσ
+    rw carrierEq
+    exact product.pair_membership.backward with ⟨hg, hσ⟩
+  refine ⟨?_, ?_⟩
+  . unfold GroupHom
+    refine ⟨groupG, glGroup, fun, ?_⟩
+    intros x hx y hy
+    have xyIn := Group.mul_mem at galSemidirect(E, n), x, y with groupG, hx, hy
+    rw [(value with call2(Group.mul(galSemidirect(E, n)), x, y), xyIn), (value with x, hx),
+      (value with y, hy)]
+    have hx2 := hx
+    rw carrierEq at hx2
+    have hy2 := hy
+    rw carrierEq at hy2
+    obtain ⟨_, a, ha, σ, hσ, xEq⟩ := product.membership.forward with hx2
+    obtain ⟨_, b, hb, τ, hτ, yEq⟩ := product.membership.forward with hy2
+    have σId : σ = identity(algebraCarrier(E)) by
+      rw trivial at hσ
+      exact singleton.membership.forward with hσ
+    have mulEq : Group.mul(galSemidirect(E, n)) = semidirectMul(generalLinearGroup(Algebra.ring(E), n),
+        galoisGroup(E), galActionGL(E, n)) by
+      simp [galSemidirect, semidirectGroup, Group.mk.mul]
+    have xC : x ∈ p2ahSdCarrier(generalLinearGroup(Algebra.ring(E), n), galoisGroup(E)) by
+      unfold galSemidirect at hx
+      simp [semidirectGroup, Group.mk.carrier] at hx
+      unfold p2ahSdCarrier
+      exact hx
+    have yC : y ∈ p2ahSdCarrier(generalLinearGroup(Algebra.ring(E), n), galoisGroup(E)) by
+      unfold galSemidirect at hy
+      simp [semidirectGroup, Group.mk.carrier] at hy
+      unfold p2ahSdCarrier
+      exact hy
+    unfold call2
+    rw mulEq
+    rw (p2ah.semidirectMul.apply with action, xC, yC)
+    unfold p2ahSdValue
+    rw [xEq, yEq, fst.pair, snd.pair, fst.pair, σId, ← galOne]
+    have bG : b ∈ Group.carrier(generalLinearGroup(Algebra.ring(E), n)) by
+      rw glCarrier
+      exact hb
+    rw [fst.pair, (unitLaw with b, bG)]
+    unfold call2
+    rfl
+  . intros g hg σ hσ
+    have pIn := pairIn with g, hg, σ, hσ
+    rw (value with (g, σ), pIn)
+    rw fst.pair
+
+-- exists_descendsTo_of_gal_trivial: with Gal(k′/k) trivial, a virtual
+-- character F′ on GLₙ(k′) agreeing with F on GLₙ(k) gives a common lift.
+theorem HasCommonLift.of_gal_trivial (Z E n F F2 : Set)
+  requires extension : FiniteFieldExtension(E)
+  requires natural : n ∈ ℕ
+  requires hZ : complexOne ∈ Z
+  requires trivial : algebraAutomorphisms(E) = {identity(algebraCarrier(E))}
+  requires hF : F ∈ hallFunctions(Algebra.base(E))
+  requires hF2 : F2 ∈ hallFunctions(Algebra.ring(E))
+  requires virtual : evalGL(Algebra.ring(E), n, F2) ∈
+    virtualChars(Z, generalLinearGroup(Algebra.ring(E), n))
+  requires agree : ∀ g ∈ invertibleMatrices(Algebra.base(E), n),
+    F2((n, matMap(Algebra.ring(E), n, n, Algebra.map(E), g))) = F((n, g))
+  shows HasCommonLift(Z, E, n, F, F2)
+proof
+  have ext0 := extension
+  obtain ⟨extE, finK, finL⟩ := ext0
+  obtain ⟨fieldL, _⟩ := finL
+  obtain ⟨finG, carrierEq⟩ := p2ah.galSemidirect.finite at E, n with extension, natural
+  have finG0 := finG
+  obtain ⟨groupG, finCarrier⟩ := finG0
+  obtain ⟨hom, firstV⟩ := p2ah.first.hom at E, n with extension, natural, trivial
+  obtain ⟨_, idIn, order⟩ := p2ah.galIdentity.facts at E with extE
+  have pull := virtualChars.pullback at Z, generalLinearGroup(Algebra.ring(E), n),
+    galSemidirect(E, n), evalGL(Algebra.ring(E), n, F2), p2ahFirst(E, n) with groupG, finCarrier,
+    hom, virtual
+  have pairIn : ∀ g ∈ invertibleMatrices(Algebra.ring(E), n), ∀ σ ∈ algebraAutomorphisms(E),
+      (g, σ) ∈ Group.carrier(galSemidirect(E, n)) by
+    intros g hg σ hσ
+    rw carrierEq
+    exact product.pair_membership.backward with ⟨hg, hσ⟩
+  have values : ∀ g ∈ invertibleMatrices(Algebra.ring(E), n), ∀ σ ∈ algebraAutomorphisms(E),
+      csGECharPullback(galSemidirect(E, n), evalGL(Algebra.ring(E), n, F2), p2ahFirst(E, n))((g, σ)) =
+        F2((n, g)) by
+    intros g hg σ hσ
+    have pIn := pairIn with g, hg, σ, hσ
+    rw (csGE.charPullback_apply at galSemidirect(E, n), evalGL(Algebra.ring(E), n, F2),
+      p2ahFirst(E, n), (g, σ) with pIn)
+    rw (firstV with g, hg, σ, hσ)
+    exact p2aa.evalGL_apply at Algebra.ring(E), n, F2, g with hg
+  have σId : ∀ σ ∈ algebraAutomorphisms(E), σ = identity(algebraCarrier(E)) by
+    intros σ hσ
+    rw trivial at hσ
+    exact singleton.membership.forward with hσ
+  have pull0 := pull
+  simp [virtualChars] at pull0
+  obtain ⟨pullF, _⟩ := pull0
+  unfold HasCommonLift
+  refine ⟨csGECharPullback(galSemidirect(E, n), evalGL(Algebra.ring(E), n, F2), p2ahFirst(E, n)),
+    pull, ?_, ?_⟩
+  . unfold DescendsTo
+    intros σ hσ fixed g hg γ hγ powEq
+    have same := σId with σ, hσ
+    rw same at powEq
+    rw same
+    rw [order, (p2ah.galSemidirect.pow_one at E, n, g with extE, natural, hg)] at powEq
+    unfold baseInclusion at powEq
+    obtain ⟨gEq, _⟩ := orderedPair.injective with powEq
+    rw [(values with g, hg, identity(algebraCarrier(E)), idIn), gEq]
+    exact agree with γ, hγ
+  . apply (DescendsTo.self_iff at E, n, csGECharPullback(galSemidirect(E, n),
+      evalGL(Algebra.ring(E), n, F2), p2ahFirst(E, n)), F2 with extension, natural, pullF, hF2).backward
+    ext q
+    constructor
+    . intro hq
+      simp [leftRestrict] at hq
+      obtain ⟨g, hg, qEq⟩ := hq
+      rw ← qEq
+      rw (values with g, hg, identity(algebraCarrier(E)), idIn)
+      simp [evalGL]
+    . intro hq
+      simp [evalGL] at hq
+      obtain ⟨g, hg, qEq⟩ := hq
+      rw ← qEq
+      rw ← (values with g, hg, identity(algebraCarrier(E)), idIn)
+      simp [leftRestrict]
+
+-- Off its rank, the rank part vanishes (whatever F is there).
+theorem p2ah.rankPartValue.off (n F p : Set)
+  requires ne : fst(p) ≠ n
+  shows rankPartValue(n, F, p) = complexZero
+proof
+  have zeroIn : complexZero ∈ complexCarrier by typecheck
+  unfold rankPartValue
+  apply p2aa.union_of_unique
+  . refine ⟨zeroIn, ?_⟩
+    right
+    exact ⟨ne, rfl⟩
+  . intros v hv
+    obtain ⟨_, alternatives⟩ := hv
+    rcases alternatives with ⟨eq, _⟩ | ⟨_, vEq⟩
+    . exfalso
+      exact ne with eq
+    . exact vEq
+
+-- Lift.rankPart_of_descendsTo: a common lift in rank m gives a lift of
+-- the rank-m parts in all ranks.
+theorem ShintaniLift.rankPart (Z E m F F2 : Set)
+  requires extension : FiniteFieldExtension(E)
+  requires natural : m ∈ ℕ
+  requires hZ : Z = natComplexes ∨ Z = intComplexes
+  requires common : HasCommonLift(Z, E, m, F, F2)
+  shows ShintaniLift(Z, E, rankPart(Algebra.base(E), m, F), rankPart(Algebra.ring(E), m, F2))
+proof
+  have ext0 := extension
+  obtain ⟨extE, finK, finL⟩ := ext0
+  obtain ⟨fieldK, _⟩ := finK
+  obtain ⟨fieldL, _⟩ := finL
+  have base0 : Algebra.base(selfExtension(E)) = Algebra.ring(E) by
+    simp [selfExtension, Algebra.mk.base]
+  obtain ⟨zeroZ, _⟩ := p2ah.coefficients.mem at Z with hZ
+  have common0 := common
+  unfold HasCommonLift at common0
+  obtain ⟨Φ, hΦ, dF, dF2⟩ := common0
+  have hΦ0 := hΦ
+  simp [virtualChars] at hΦ0
+  obtain ⟨ΦF, _⟩ := hΦ0
+  unfold groupFunctions at ΦF
+  have ΦFn := functionSpace.mem_iff.forward with ΦF
+  unfold ShintaniLift
+  intros k hk
+  obtain ⟨finG, carrierEq⟩ := p2ah.galSemidirect.finite at E, k with extension, hk
+  unfold HasCommonLift
+  by_cases same : k = m
+  . rw same
+    refine ⟨Φ, hΦ, ?_, ?_⟩
+    . unfold DescendsTo
+      unfold DescendsTo at dF
+      intros σ hσ fixed g hg γ hγ powEq
+      have a := dF with σ, hσ, fixed, g, hg, γ, hγ, powEq
+      obtain ⟨_, carrierEqM⟩ := p2ah.galSemidirect.finite at E, m with extension, natural
+      have pairIn : (g, σ) ∈ Group.carrier(galSemidirect(E, m)) by
+        rw carrierEqM
+        exact product.pair_membership.backward with ⟨hg, hσ⟩
+      have valIn := FunctionBetween.apply_closed with ΦFn, pairIn
+      rw a at valIn
+      obtain ⟨pIn, _⟩ := p2ah.constOne.value at Algebra.base(E), m, γ with fieldK, natural, hγ
+      obtain ⟨atRank, _⟩ := p2ad.rankPartValue.cases at m, F, (m, γ) with valIn
+      have fstEq : fst((m, γ)) = m by
+        rw fst.pair
+      rw [(p2aa.rankPart_apply at Algebra.base(E), m, F, (m, γ) with pIn), (atRank with fstEq), a]
+    . unfold DescendsTo
+      unfold DescendsTo at dF2
+      intros σ hσ fixed g hg γ hγ powEq
+      have a := dF2 with σ, hσ, fixed, g, hg, γ, hγ, powEq
+      obtain ⟨_, carrierEqM⟩ := p2ah.galSemidirect.finite at E, m with extension, natural
+      have pairIn : (g, σ) ∈ Group.carrier(galSemidirect(E, m)) by
+        rw carrierEqM
+        exact product.pair_membership.backward with ⟨hg, hσ⟩
+      have valIn := FunctionBetween.apply_closed with ΦFn, pairIn
+      rw a at valIn
+      rw base0 at hγ
+      obtain ⟨pIn, _⟩ := p2ah.constOne.value at Algebra.ring(E), m, γ with fieldL, natural, hγ
+      obtain ⟨atRank, _⟩ := p2ad.rankPartValue.cases at m, F2, (m, γ) with valIn
+      have fstEq : fst((m, γ)) = m by
+        rw fst.pair
+      rw [(p2aa.rankPart_apply at Algebra.ring(E), m, F2, (m, γ) with pIn), (atRank with fstEq), a]
+  . have char1 := IsChar.one at galSemidirect(E, k) with finG
+    have v0 := p2ah.virtual.zero at Z, galSemidirect(E, k),
+      Group.carrier(galSemidirect(E, k)) × {complexOne} with zeroZ, char1
+    have zeroC : complexZero ∈ complexCarrier by typecheck
+    obtain ⟨_, vals0⟩ := p2aa.const_laws at Group.carrier(galSemidirect(E, k)), complexZero,
+      complexCarrier with zeroC
+    have fstNe : ∀ γ, fst((k, γ)) ≠ m by
+      intros γ
+      rw fst.pair
+      exact same
+    refine ⟨Group.carrier(galSemidirect(E, k)) × {complexZero}, v0, ?_, ?_⟩
+    . unfold DescendsTo
+      intros σ hσ fixed g hg γ hγ powEq
+      have pairIn : (g, σ) ∈ Group.carrier(galSemidirect(E, k)) by
+        rw carrierEq
+        exact product.pair_membership.backward with ⟨hg, hσ⟩
+      obtain ⟨pIn, _⟩ := p2ah.constOne.value at Algebra.base(E), k, γ with fieldK, hk, hγ
+      rw [(vals0 with (g, σ), pairIn), (p2aa.rankPart_apply at Algebra.base(E), m, F, (k, γ) with pIn),
+        (p2ah.rankPartValue.off at m, F, (k, γ) with (fstNe with γ))]
+    . unfold DescendsTo
+      intros σ hσ fixed g hg γ hγ powEq
+      have pairIn : (g, σ) ∈ Group.carrier(galSemidirect(E, k)) by
+        rw carrierEq
+        exact product.pair_membership.backward with ⟨hg, hσ⟩
+      rw base0 at hγ
+      obtain ⟨pIn, _⟩ := p2ah.constOne.value at Algebra.ring(E), k, γ with fieldL, hk, hγ
+      rw [(vals0 with (g, σ), pairIn), (p2aa.rankPart_apply at Algebra.ring(E), m, F2, (k, γ) with pIn),
+        (p2ah.rankPartValue.off at m, F2, (k, γ) with (fstNe with γ))]
+
+-- Lift.lift_constOne and Lift.one.
+theorem ShintaniLift.constOne (Z E : Set)
+  requires extension : FiniteFieldExtension(E)
+  requires hZ : Z = natComplexes ∨ Z = intComplexes
+  shows ShintaniLift(Z, E, constOne(Algebra.base(E)), constOne(Algebra.ring(E))) ∧
+    ShintaniLift(Z, E, hallOne(Algebra.base(E)), hallOne(Algebra.ring(E)))
+proof
+  have ext0 := extension
+  obtain ⟨extE, finK, finL⟩ := ext0
+  obtain ⟨fieldK, _⟩ := finK
+  obtain ⟨fieldL, _⟩ := finL
+  obtain ⟨zeroZ, oneZ⟩ := p2ah.coefficients.mem at Z with hZ
+  have base0 : Algebra.base(selfExtension(E)) = Algebra.ring(E) by
+    simp [selfExtension, Algebra.mk.base]
+  have oneC : complexOne ∈ complexCarrier by typecheck
+  have zeroC : complexZero ∈ complexCarrier by typecheck
+  -- the class functions 1 and 0 of GLₙ(k′) ⋊ Gal(k′/k) are virtual characters
+  have facts : ∀ m ∈ ℕ,
+      Group.carrier(galSemidirect(E, m)) × {complexOne} ∈ virtualChars(Z, galSemidirect(E, m)) ∧
+      Group.carrier(galSemidirect(E, m)) × {complexZero} ∈ virtualChars(Z, galSemidirect(E, m)) ∧
+      (∀ g ∈ invertibleMatrices(Algebra.ring(E), m), ∀ σ ∈ algebraAutomorphisms(E),
+        (Group.carrier(galSemidirect(E, m)) × {complexOne})((g, σ)) = complexOne ∧
+        (Group.carrier(galSemidirect(E, m)) × {complexZero})((g, σ)) = complexZero) by
+    intros m hm
+    obtain ⟨finG, carrierEq⟩ := p2ah.galSemidirect.finite at E, m with extension, hm
+    have char1 := IsChar.one at galSemidirect(E, m) with finG
+    have v1 := IsChar.virtual at Z, galSemidirect(E, m),
+      Group.carrier(galSemidirect(E, m)) × {complexOne} with finG, oneZ, char1
+    have v0 := p2ah.virtual.zero at Z, galSemidirect(E, m),
+      Group.carrier(galSemidirect(E, m)) × {complexOne} with zeroZ, char1
+    obtain ⟨_, vals1⟩ := p2aa.const_laws at Group.carrier(galSemidirect(E, m)), complexOne,
+      complexCarrier with oneC
+    obtain ⟨_, vals0⟩ := p2aa.const_laws at Group.carrier(galSemidirect(E, m)), complexZero,
+      complexCarrier with zeroC
+    refine ⟨v1, v0, ?_⟩
+    intros g hg σ hσ
+    have pairIn : (g, σ) ∈ Group.carrier(galSemidirect(E, m)) by
+      rw carrierEq
+      exact product.pair_membership.backward with ⟨hg, hσ⟩
+    exact ⟨(vals1 with (g, σ), pairIn), (vals0 with (g, σ), pairIn)⟩
+  refine ⟨?_, ?_⟩
+  . unfold ShintaniLift
+    intros m hm
+    obtain ⟨v1, _, vals⟩ := facts with m, hm
+    unfold HasCommonLift
+    refine ⟨Group.carrier(galSemidirect(E, m)) × {complexOne}, v1, ?_, ?_⟩
+    . unfold DescendsTo
+      intros σ hσ fixed g hg γ hγ powEq
+      obtain ⟨one, _⟩ := vals with g, hg, σ, hσ
+      obtain ⟨_, constV⟩ := p2ah.constOne.value at Algebra.base(E), m, γ with fieldK, hm, hγ
+      rw [one, constV]
+    . unfold DescendsTo
+      intros σ hσ fixed g hg γ hγ powEq
+      rw base0 at hγ
+      obtain ⟨one, _⟩ := vals with g, hg, σ, hσ
+      obtain ⟨_, constV⟩ := p2ah.constOne.value at Algebra.ring(E), m, γ with fieldL, hm, hγ
+      rw [one, constV]
+  . unfold ShintaniLift
+    intros m hm
+    obtain ⟨v1, v0, vals⟩ := facts with m, hm
+    unfold HasCommonLift
+    by_cases zero : m = (0:N)
+    . refine ⟨Group.carrier(galSemidirect(E, m)) × {complexOne}, v1, ?_, ?_⟩
+      . unfold DescendsTo
+        intros σ hσ fixed g hg γ hγ powEq
+        obtain ⟨one, _⟩ := vals with g, hg, σ, hσ
+        obtain ⟨pIn, _⟩ := p2ah.constOne.value at Algebra.base(E), m, γ with fieldK, hm, hγ
+        obtain ⟨atZero, _⟩ := hallOne.value at Algebra.base(E), (m, γ) with fieldK, pIn
+        have fstEq : fst((m, γ)) = (0:N) by
+          rw [fst.pair, zero]
+        rw [one, (atZero with fstEq)]
+      . unfold DescendsTo
+        intros σ hσ fixed g hg γ hγ powEq
+        rw base0 at hγ
+        obtain ⟨one, _⟩ := vals with g, hg, σ, hσ
+        obtain ⟨pIn, _⟩ := p2ah.constOne.value at Algebra.ring(E), m, γ with fieldL, hm, hγ
+        obtain ⟨atZero, _⟩ := hallOne.value at Algebra.ring(E), (m, γ) with fieldL, pIn
+        have fstEq : fst((m, γ)) = (0:N) by
+          rw [fst.pair, zero]
+        rw [one, (atZero with fstEq)]
+    . refine ⟨Group.carrier(galSemidirect(E, m)) × {complexZero}, v0, ?_, ?_⟩
+      . unfold DescendsTo
+        intros σ hσ fixed g hg γ hγ powEq
+        obtain ⟨_, zeroV⟩ := vals with g, hg, σ, hσ
+        obtain ⟨pIn, _⟩ := p2ah.constOne.value at Algebra.base(E), m, γ with fieldK, hm, hγ
+        obtain ⟨_, offZero⟩ := hallOne.value at Algebra.base(E), (m, γ) with fieldK, pIn
+        have fstNe : fst((m, γ)) ≠ (0:N) by
+          rw fst.pair
+          exact zero
+        rw [zeroV, (offZero with fstNe)]
+      . unfold DescendsTo
+        intros σ hσ fixed g hg γ hγ powEq
+        rw base0 at hγ
+        obtain ⟨_, zeroV⟩ := vals with g, hg, σ, hσ
+        obtain ⟨pIn, _⟩ := p2ah.constOne.value at Algebra.ring(E), m, γ with fieldL, hm, hγ
+        obtain ⟨_, offZero⟩ := hallOne.value at Algebra.ring(E), (m, γ) with fieldL, pIn
+        have fstNe : fst((m, γ)) ≠ (0:N) by
+          rw fst.pair
+          exact zero
+        rw [zeroV, (offZero with fstNe)]
+
+-- Lift.evalGL_mem_virtualChars: a liftable F is a virtual character on
+-- every GLₙ(k).
+theorem ShintaniLift.virtual (Z E F G n : Set)
+  requires extension : FiniteFieldExtension(E)
+  requires hZ : Z = natComplexes ∨ Z = intComplexes
+  requires natural : n ∈ ℕ
+  requires lift : ShintaniLift(Z, E, F, G)
+  shows evalGL(Algebra.base(E), n, F) ∈ virtualChars(Z, generalLinearGroup(Algebra.base(E), n))
+proof
+  sorry
+
+-- The difference of Hall functions at a pair.
+theorem p2ah.hallSub.apply (K F H p : Set)
+  requires hp : p ∈ squareMatrixPairs(K)
+  shows hallSub(K, F, H)(p) = ℂ[F(p) - H(p)]
+proof
+  apply p2aa.graph_apply at hallSub(K, F, H), squareMatrixPairs(K), p, ℂ[F(p) - H(p)]
+  . intros q hq
+    simp [hallSub] at hq
+    obtain ⟨r, hr, qEq⟩ := hq
+    rw ← qEq
+    exact ⟨r, hr, ℂ[F(r) - H(r)], rfl⟩
+  . intros r hr
+    refine ⟨ℂ[F(r) - H(r)], ?_⟩
+    simp [hallSub]
+  . intros a b c ab ac
+    simp [hallSub] at ab
+    simp [hallSub] at ac
+    obtain ⟨r1, _, e1⟩ := ab
+    obtain ⟨r2, _, e2⟩ := ac
+    obtain ⟨a1, b1⟩ := orderedPair.injective with e1
+    obtain ⟨a2, b2⟩ := orderedPair.injective with e2
+    cc
+  . exact hp
+  . simp [hallSub]
+
+-- Lift.sub, Lift.mul, Lift.mulMu and Lift.rankPart_mulMu_mul_constOne:
+-- lifts are stable under differences, the induction product, F ↦ F·μ and
+-- F ↦ (−1)^m rankPart m ((F·μ) ∗ 𝟙).
+theorem ShintaniLift.sub (E F F2 G G2 : Set)
+  requires extension : FiniteFieldExtension(E)
+  requires lift : ShintaniLift(intComplexes, E, F, F2)
+  requires lift2 : ShintaniLift(intComplexes, E, G, G2)
+  shows ShintaniLift(intComplexes, E, hallSub(Algebra.base(E), F, G),
+    hallSub(Algebra.ring(E), F2, G2))
+proof
+  have ext0 := extension
+  obtain ⟨extE, finK, finL⟩ := ext0
+  obtain ⟨fieldK, _⟩ := finK
+  obtain ⟨fieldL, _⟩ := finL
+  have base0 : Algebra.base(selfExtension(E)) = Algebra.ring(E) by
+    simp [selfExtension, Algebra.mk.base]
+  unfold ShintaniLift at lift
+  unfold ShintaniLift at lift2
+  unfold ShintaniLift
+  intros m hm
+  obtain ⟨finG, carrierEq⟩ := p2ah.galSemidirect.finite at E, m with extension, hm
+  have l1 := lift with m, hm
+  have l2 := lift2 with m, hm
+  unfold HasCommonLift at l1
+  unfold HasCommonLift at l2
+  obtain ⟨Φ, hΦ, dF, dF2⟩ := l1
+  obtain ⟨Ψ, hΨ, dG, dG2⟩ := l2
+  have hΦ0 := hΦ
+  simp [virtualChars] at hΦ0
+  obtain ⟨ΦF, _⟩ := hΦ0
+  have hΨ0 := hΨ
+  simp [virtualChars] at hΨ0
+  obtain ⟨ΨF, _⟩ := hΨ0
+  obtain ⟨_, subV⟩ := p2aa.funSub_laws at galSemidirect(E, m), Φ, Ψ with ΦF, ΨF
+  have sub := virtualChars.sub at galSemidirect(E, m), Φ, Ψ with finG, hΦ, hΨ
+  unfold HasCommonLift
+  refine ⟨groupFunctionSub(galSemidirect(E, m), Φ, Ψ), sub, ?_, ?_⟩
+  . unfold DescendsTo
+    unfold DescendsTo at dF
+    unfold DescendsTo at dG
+    intros σ hσ fixed g hg γ hγ powEq
+    have a := dF with σ, hσ, fixed, g, hg, γ, hγ, powEq
+    have b := dG with σ, hσ, fixed, g, hg, γ, hγ, powEq
+    have pairIn : (g, σ) ∈ Group.carrier(galSemidirect(E, m)) by
+      rw carrierEq
+      exact product.pair_membership.backward with ⟨hg, hσ⟩
+    obtain ⟨pIn, _⟩ := p2ah.constOne.value at Algebra.base(E), m, γ with fieldK, hm, hγ
+    rw [(subV with (g, σ), pairIn), (p2ah.hallSub.apply at Algebra.base(E), F, G, (m, γ) with pIn),
+      a, b]
+  . unfold DescendsTo
+    unfold DescendsTo at dF2
+    unfold DescendsTo at dG2
+    intros σ hσ fixed g hg γ hγ powEq
+    have a := dF2 with σ, hσ, fixed, g, hg, γ, hγ, powEq
+    have b := dG2 with σ, hσ, fixed, g, hg, γ, hγ, powEq
+    have pairIn : (g, σ) ∈ Group.carrier(galSemidirect(E, m)) by
+      rw carrierEq
+      exact product.pair_membership.backward with ⟨hg, hσ⟩
+    rw base0 at hγ
+    obtain ⟨pIn, _⟩ := p2ah.constOne.value at Algebra.ring(E), m, γ with fieldL, hm, hγ
+    rw [(subV with (g, σ), pairIn), (p2ah.hallSub.apply at Algebra.ring(E), F2, G2, (m, γ) with pIn),
+      a, b]
+
+theorem ShintaniLift.mul (Z E F F2 G G2 : Set)
+  requires extension : FiniteFieldExtension(E)
+  requires hZ : Z = natComplexes ∨ Z = intComplexes
+  requires lift : ShintaniLift(Z, E, F, F2)
+  requires lift2 : ShintaniLift(Z, E, G, G2)
+  shows ShintaniLift(Z, E, hallMul(Algebra.base(E), F, G), hallMul(Algebra.ring(E), F2, G2))
+proof
+  sorry
+
+theorem ShintaniLift.mulMu (E F F2 : Set)
+  requires extension : FiniteFieldExtension(E)
+  requires lift : ShintaniLift(intComplexes, E, F, F2)
+  shows ShintaniLift(intComplexes, E, mulMu(Algebra.base(E), F), mulMu(Algebra.ring(E), F2))
+proof
+  sorry
+
+def signedCuspidalPart (K m F : Set) : Set :=
+  hallSmul(K, signPow(m), rankPart(K, m, hallMul(K, mulMu(K, F), constOne(K))))
+
+theorem ShintaniLift.signed_cuspidal_part (E m F F2 : Set)
+  requires extension : FiniteFieldExtension(E)
+  requires natural : m ∈ ℕ
+  requires lift : ShintaniLift(intComplexes, E, F, F2)
+  shows ShintaniLift(intComplexes, E, signedCuspidalPart(Algebra.base(E), m, F),
+    signedCuspidalPart(Algebra.ring(E), m, F2))
+proof
+  sorry
+
+-- Section: Lifts of Green's characters
+-- An extension K of k′ over k: k → k′ → K as two records with the same
+-- ring K and compatible structure maps.
+predicate ExtensionTower (E E1 E2 : Set) :=
+  FiniteFieldExtension(E) ∧ FiniteBaseClosure(E1) ∧ FiniteBaseClosure(E2) ∧
+  Algebra.base(E1) = Algebra.base(E) ∧ Algebra.base(E2) = Algebra.ring(E) ∧
+  Algebra.ring(E1) = Algebra.ring(E2) ∧
+  ∀ a ∈ Ring.carrier(Algebra.base(E)), Algebra.map(E1)(a) = Algebra.map(E2)(Algebra.map(E)(a))
+
+-- exists_lift_brauerLift: the Brauer lift β_θ lifts by virtual characters.
+theorem ShintaniLift.brauerLift (E E1 θ : Set)
+  requires extension : FiniteFieldExtension(E)
+  requires closure : FiniteBaseClosure(E1)
+  requires base : Algebra.base(E1) = Algebra.base(E)
+  requires hθ : MulChar(Algebra.ring(E1), complexRing, θ)
+  shows ∃ B ∈ hallFunctions(Algebra.ring(E)), ShintaniLift(intComplexes, E, brauerLift(E1, θ), B)
+proof
+  sorry
+
+-- lift_labelChar_self: Ξ_c is in every dimension a natural combination of
+-- characters (a lift over the trivial extension).
+theorem ShintaniLift.labelChar_self (E1 T r c : Set)
+  requires faithful : IsFaithfulMulChar(E1, T)
+  requires finite : FiniteField(Algebra.base(E1))
+  requires label : IsLabel(Algebra.base(E1), r, c)
+  shows ShintaniLift(natComplexes, selfExtension(Algebra.mk(Algebra.base(E1), Algebra.base(E1),
+      identity(Ring.carrier(Algebra.base(E1))))),
+    labelChar(E1, T, c), labelChar(E1, T, c))
+proof
+  sorry
+
+-- evalGL_detChar: χ∘det at g is χ(det g).
+theorem detChar.evalGL (K χ n g : Set)
+  requires field : Field(K)
+  requires natural : n ∈ ℕ
+  requires hg : g ∈ invertibleMatrices(K, n)
+  shows evalGL(K, n, detChar(K, χ))(g) = χ(matDet(K, n, g))
+proof
+  have comm := Field.to_comm_ring at K with field
+  have finiteN := Finite.natural at n
+  have sub := invertibleMatrices.subset at K, n with comm, finiteN
+  have gM := sub with g, hg
+  have pIn := p2aa.squarePairs_cover at K, n with natural, g, gM
+  rw (p2aa.evalGL_apply at K, n, detChar(K, χ), g with hg)
+  apply p2aa.graph_apply at detChar(K, χ), squareMatrixPairs(K), (n, g), χ(matDet(K, n, g))
+  . intros p hp
+    simp [detChar] at hp
+    obtain ⟨q, hq, pEq⟩ := hp
+    rw ← pEq
+    exact ⟨q, hq, χ(matDet(K, fst(q), snd(q))), rfl⟩
+  . intros q hq
+    refine ⟨χ(matDet(K, fst(q), snd(q))), ?_⟩
+    simp [detChar]
+  . intros a b c ab ac
+    simp [detChar] at ab
+    simp [detChar] at ac
+    obtain ⟨q1, _, e1⟩ := ab
+    obtain ⟨q2, _, e2⟩ := ac
+    obtain ⟨a1, b1⟩ := orderedPair.injective with e1
+    obtain ⟨a2, b2⟩ := orderedPair.injective with e2
+    cc
+  . exact pIn
+  . have mem : ∃ q ∈ squareMatrixPairs(K), (q, χ(matDet(K, fst(q), snd(q)))) =
+        ((n, g), χ(matDet(K, n, g))) by
+      refine ⟨(n, g), pIn, ?_⟩
+      rw [fst.pair, snd.pair]
+    simp [detChar]
+
+-- labelChar_gal_map: Ξ_c(σ(g)) = Ξ_{σ(c)}(g) for σ ∈ Gal(k′/k), c a label
+-- over k′.
+def polyGalMap (E σ c : Set) : Set := polyMap(Algebra.ring(E), Algebra.ring(E), σ)(c)
+
+theorem labelChar.gal_map (E E2 T σ r c n g : Set)
+  requires extension : FiniteFieldExtension(E)
+  requires faithful : IsFaithfulMulChar(E2, T)
+  requires base : Algebra.base(E2) = Algebra.ring(E)
+  requires hσ : σ ∈ algebraAutomorphisms(E)
+  requires label : IsLabel(Algebra.ring(E), r, c)
+  requires natural : n ∈ ℕ
+  requires hg : g ∈ invertibleMatrices(Algebra.ring(E), n)
+  shows labelChar(E2, T, c)((n, matMap(Algebra.ring(E), n, n, σ, g))) =
+    labelChar(E2, T, polyGalMap(E, σ, c))((n, g))
+proof
+  sorry
+
+-- lift_detChar: if x_{χ′} = x_χ in k′, then χ∘det and χ′∘det lift by
+-- characters.
+theorem ShintaniLift.detChar (E E1 E2 T χ χ2 : Set)
+  requires tower : ExtensionTower(E, E1, E2)
+  requires faithful1 : IsFaithfulMulChar(E1, T)
+  requires faithful2 : IsFaithfulMulChar(E2, T)
+  requires hχ : MulChar(Algebra.base(E), complexRing, χ)
+  requires hχ2 : MulChar(Algebra.ring(E), complexRing, χ2)
+  requires names : charName(E2, T, χ2) = Algebra.map(E)(charName(E1, T, χ))
+  shows ShintaniLift(natComplexes, E, detChar(Algebra.base(E), χ), detChar(Algebra.ring(E), χ2))
+proof
+  sorry
+
+-- fixed_eq_range_iff_ne_one: in an extension of prime degree, σ has fixed
+-- field k exactly when σ ≠ 1.
+theorem HasFixedField.prime_degree (E σ : Set)
+  requires extension : FiniteFieldExtension(E)
+  requires prime : Prime(extensionDegree(E))
+  requires hσ : σ ∈ algebraAutomorphisms(E)
+  shows HasFixedField(E, σ) ↔ σ ≠ identity(algebraCarrier(E))
+proof
+  have ext0 := extension
+  obtain ⟨fieldExt, finiteBase, finiteTop⟩ := ext0
+  obtain ⟨fin, degNat, _⟩ := tkJ.finiteField.card_extension at E with fieldExt, finiteBase, finiteTop
+  have fixEq : fixedPointsOf(E, σ) = fixedField(E, {σ})
+    ext x
+    simp [fixedPointsOf, fixedField]
+  have single : {σ} ⊆ algebraAutomorphisms(E)
+    intros τ hτ
+    have e := singleton.membership.forward with hτ
+    rw e
+    exact hσ
+  have inter := fixedField.intermediate at E, {σ} with fieldExt, single
+  rw ← fixEq at inter
+  obtain ⟨finSub, finOver, prod⟩ := extensionDegree.tower at E, fixedPointsOf(E, σ) with fieldExt, fin, inter
+  have subOne := extensionDegree.eq_one_iff at subextension(E, fixedPointsOf(E, σ)) with finSub
+  have overOne := extensionDegree.eq_one_iff at overExtension(E, fixedPointsOf(E, σ)) with finOver
+  have topOne := extensionDegree.eq_one_iff at E with fin
+  -- the bottom fields
+  have subBottom : bottomField(subextension(E, fixedPointsOf(E, σ))) = bottomField(E)
+    have bsub := IntermediateField.bottom_subset at E, fixedPointsOf(E, σ) with fieldExt, inter
+    have inter0 := inter
+    obtain ⟨_, subalg, _⟩ := inter0
+    obtain ⟨_, subParts⟩ := subalg
+    obtain ⟨subring, _⟩ := subParts
+    have fL : fixedPointsOf(E, σ) ⊆ algebraCarrier(E)
+      intros x hx
+      simp [fixedPointsOf] at hx
+      exact hx.left
+    unfold bottomField
+    rw [(tkJ.sub_map at E, fixedPointsOf(E, σ)), (tkJ.sub_base at E, fixedPointsOf(E, σ)), (tkJ.sub_carrier at E, fixedPointsOf(E, σ))]
+    ext y
+    constructor
+    . intro hy
+      simp [functionImage] at hy
+      obtain ⟨yF, a, ha, ya⟩ := hy
+      simp [functionImage]
+    . intro hy
+      have hy2 := hy
+      have hy3 : y ∈ bottomField(E)
+        unfold bottomField
+        exact hy2
+      have yF := bsub with y, hy3
+      simp [functionImage] at hy
+      obtain ⟨_, a, ha, ya⟩ := hy
+      simp [functionImage]
+  have overBottom : bottomField(overExtension(E, fixedPointsOf(E, σ))) = fixedPointsOf(E, σ)
+    unfold bottomField
+    rw [(tkJ.over_map at E, fixedPointsOf(E, σ)), (tkJ.over_base at E, fixedPointsOf(E, σ)), (tkJ.over_carrier at E, fixedPointsOf(E, σ)), subringRing.carrierOf]
+    ext y
+    constructor
+    . intro hy
+      simp [functionImage] at hy
+      obtain ⟨_, a, ha, ya⟩ := hy
+      rw (identity.apply at a, fixedPointsOf(E, σ) with ha) at ya
+      rw ya
+      exact ha
+    . intro hy
+      have yL : y ∈ algebraCarrier(E)
+        simp [fixedPointsOf] at hy
+        exact hy.left
+      simp [functionImage]
+      refine ⟨yL, y, hy, ?_⟩
+      rw (identity.apply at y, fixedPointsOf(E, σ) with hy)
+  rw [subBottom, (tkJ.sub_carrier at E, fixedPointsOf(E, σ))] at subOne
+  rw [overBottom, (tkJ.over_carrier at E, fixedPointsOf(E, σ))] at overOne
+  have baseEq : baseImage(E) = bottomField(E)
+    ext y
+    constructor
+    . intro hy
+      simp [baseImage] at hy
+      obtain ⟨a, ha, ya⟩ := hy
+      have fe0 := fieldExt
+      obtain ⟨algebra, _, _⟩ := fe0
+      have φH := Algebra.structure_hom at E with algebra
+      have φa := RingHom.map_mem with φH, ha
+      have φaL : Algebra.map(E)(a) ∈ algebraCarrier(E)
+        unfold algebraCarrier
+        exact φa
+      rw ← ya
+      simp [bottomField, functionImage]
+    . intro hy
+      simp [bottomField, functionImage] at hy
+      obtain ⟨_, a, ha, ya⟩ := hy
+      simp [baseImage]
+      refine ⟨a, ha, ?_⟩
+      cc [ya]
+  have fsub0 := finSub
+  obtain ⟨extSub, _⟩ := fsub0
+  have fover0 := finOver
+  obtain ⟨extOver, _⟩ := fover0
+  have aPos := extensionDegree.pos at subextension(E, fixedPointsOf(E, σ)) with extSub, finSub
+  have bPos := extensionDegree.pos at overExtension(E, fixedPointsOf(E, σ)) with extOver, finOver
+  have prime0 := prime
+  obtain ⟨oneIn, divs⟩ := prime0
+  have hσ0 := hσ
+  simp [algebraAutomorphisms] at hσ0
+  obtain ⟨σSpace, _⟩ := hσ0
+  have σFn := functionSpace.mem_iff.forward with σSpace
+  have idFn := identity.function at algebraCarrier(E)
+  have topIff : fixedPointsOf(E, σ) = algebraCarrier(E) ↔ σ = identity(algebraCarrier(E))
+    constructor
+    . intro top
+      apply FunctionBetween.ext with σFn, idFn
+      intros x hx
+      rw (identity.apply at x, algebraCarrier(E) with hx)
+      rw ← top at hx
+      simp [fixedPointsOf] at hx
+      exact hx.right
+    . intro sid
+      ext x
+      constructor
+      . intro hx
+        simp [fixedPointsOf] at hx
+        exact hx.left
+      . intro hx
+        simp [fixedPointsOf]
+        refine ⟨hx, ?_⟩
+        rw sid
+        exact identity.apply at x, algebraCarrier(E) with hx
+  constructor
+  . intro hfix
+    intro sid
+    unfold HasFixedField at hfix
+    rw baseEq at hfix
+    have top := topIff.backward with sid
+    have b1 := overOne.backward with top
+    have a1 := subOne.backward with hfix
+    rw [a1, b1] at prod
+    have p1 : extensionDegree(E) = 1
+      rw ← prod
+      simp [mul]
+    have lt0 := Less.of_membership at 1, extensionDegree(E)
+    have lt1 := lt0 with oneIn
+    rw p1 at lt1
+    exact Less.irreflexive at 1 with lt1
+  . intro ne
+    unfold HasFixedField
+    rw baseEq
+    have notTop : fixedPointsOf(E, σ) ≠ algebraCarrier(E)
+      intro top
+      exact ne with (topIff.forward with top)
+    have bNe : extensionDegree(overExtension(E, fixedPointsOf(E, σ))) ≠ 1
+      intro b1
+      exact notTop with (overOne.forward with b1)
+    have dvd : extensionDegree(subextension(E, fixedPointsOf(E, σ))) ∣ extensionDegree(E)
+      unfold Divides
+      refine ⟨extensionDegree(overExtension(E, fixedPointsOf(E, σ))), ?_, prod⟩
+      typecheck
+    have lt : extensionDegree(subextension(E, fixedPointsOf(E, σ))) < extensionDegree(E)
+      have pPosLt := extensionDegree.pos at E with fieldExt, fin
+      have pPos : extensionDegree(E) ≠ 0 by arith
+      have le := divides.le at extensionDegree(subextension(E, fixedPointsOf(E, σ))), extensionDegree(E) with dvd, pPos
+      have aNeP : extensionDegree(subextension(E, fixedPointsOf(E, σ))) ≠ extensionDegree(E)
+        intro same
+        have aNz : extensionDegree(subextension(E, fixedPointsOf(E, σ))) ≠ 0 by arith
+        have one : mul(extensionDegree(subextension(E, fixedPointsOf(E, σ))), 1) = extensionDegree(subextension(E, fixedPointsOf(E, σ))) by arith
+        have eq2 : extensionDegree(subextension(E, fixedPointsOf(E, σ))) * extensionDegree(overExtension(E, fixedPointsOf(E, σ))) = extensionDegree(subextension(E, fixedPointsOf(E, σ))) * 1
+          rw [prod, ← same]
+          arith
+        have b1 := mul.left_cancel_positive at extensionDegree(overExtension(E, fixedPointsOf(E, σ))), 1, extensionDegree(subextension(E, fixedPointsOf(E, σ))) with aNz, eq2
+        exact bNe with b1
+      arith
+    have aNat : Nat(extensionDegree(subextension(E, fixedPointsOf(E, σ)))) by typecheck
+    have pNat : Nat(extensionDegree(E)) by typecheck
+    have aMem := membership.of_Less at extensionDegree(subextension(E, fixedPointsOf(E, σ))), extensionDegree(E) with aNat, pNat, lt
+    have a1 := divs with extensionDegree(subextension(E, fixedPointsOf(E, σ))), aNat, aMem, dvd
+    exact subOne.forward with a1
+
+-- DescendsTo.card_mul_classInner: in prime degree, for class functions Φ,
+-- Ψ descending to F, G over k,
+-- |Gal| ⟨Φ, Ψ⟩ = ⟨Φ|GLₙ(k′), Ψ|GLₙ(k′)⟩ + (|Gal| − 1) ⟨F, G⟩ₙ.
+theorem DescendsTo.card_mul_classInner (E n F G Φ Ψ : Set)
+  requires extension : FiniteFieldExtension(E)
+  requires prime : Prime(extensionDegree(E))
+  requires natural : n ∈ ℕ
+  requires hF : F ∈ hallFunctions(Algebra.base(E))
+  requires hG : G ∈ hallFunctions(Algebra.base(E))
+  requires classΦ : IsClassFunction(galSemidirect(E, n), Φ)
+  requires classΨ : IsClassFunction(galSemidirect(E, n), Ψ)
+  requires descendsΦ : DescendsTo(E, E, n, Φ, F)
+  requires descendsΨ : DescendsTo(E, E, n, Ψ, G)
+  shows ℂ[csLGNat(cardinality(algebraAutomorphisms(E))) * classInner(galSemidirect(E, n), Φ, Ψ)] =
+    ℂ[classInner(generalLinearGroup(Algebra.ring(E), n), leftRestrict(E, n, Φ),
+        leftRestrict(E, n, Ψ)) +
+      (csLGNat(cardinality(algebraAutomorphisms(E))) - complexOne) *
+        rankInner(Algebra.base(E), n, F, G)]
+proof
+  sorry
+
+-- exists_isChar_descendsTo_labelChar: for P an irreducible label of degree
+-- r = [L : k] with root x, some character of GL_r(k′) ⋊ Gal descends to
+-- C_{θ_x}·μ over k and to (−1)^r Ξ_P·μ over k′.
+theorem labelChar.descends_cuspidal (E E1 E2 T P r x : Set)
+  requires tower : ExtensionTower(E, E1, E2)
+  requires faithful1 : IsFaithfulMulChar(E1, T)
+  requires faithful2 : IsFaithfulMulChar(E2, T)
+  requires irreducible : RingIrreducible(polyRing(Algebra.base(E)), P)
+  requires label : IsLabel(Algebra.base(E), r, P)
+  requires root : x ∈ polyAlgebraRootSet(E1, P)
+  shows ∃ Φ, IsChar(galSemidirect(E, r), Φ) ∧
+    DescendsTo(E, E, r, Φ, mulMu(Algebra.base(E),
+      greenCuspidal(E1, thetaChar(E1, T, pow(fieldOrder(Algebra.base(E)), r), x)))) ∧
+    DescendsTo(E, selfExtension(E), r, Φ, hallSmul(Algebra.ring(E), signPow(r),
+      mulMu(Algebra.ring(E), labelChar(E2, T, polyToExtension(E, P)))))
+proof
+  sorry
+
+-- shintani_lift_labelChar (Shintani; Silberger–Zink): for k′/k of prime
+-- degree and c a label over k, Ξ_c lifts by characters to Ξ_c over k′.
+theorem ShintaniLift.labelChar (E E1 E2 T r c : Set)
+  requires tower : ExtensionTower(E, E1, E2)
+  requires prime : Prime(extensionDegree(E))
+  requires faithful1 : IsFaithfulMulChar(E1, T)
+  requires faithful2 : IsFaithfulMulChar(E2, T)
+  requires label : IsLabel(Algebra.base(E), r, c)
+  shows ShintaniLift(natComplexes, E, labelChar(E1, T, c), labelChar(E2, T, polyToExtension(E, c)))
+proof
+  sorry
+
+end Shintani

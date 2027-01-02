@@ -1,0 +1,509 @@
+-- The quadratic twist ψ·(·/d) of a primitive character ψ modulo M by a
+-- prime d ≡ 7 mod 8 prime to M: it is primitive modulo M d, of the
+-- parity opposite to ψ, its L-function vanishes wherever that of the twist
+-- of an induced character does (re s > 0), and its theta series have the
+-- coefficients ψ(n)(−d/n).
+-- Source: grh-compact/src/Lib/Analytic/QuadraticTwist/ZeroFreeTwist.lean,
+-- zero_density_quadTwist (its steps on the twist), with
+-- Lib/General/NumberTheory/ZeroSymmetry.lean (prod_euler_factor_ne_zero)
+-- and Mathlib's LFunction_changeLevel, legendreSym.at_neg_one.
+-- Part of the GRH blueprint (layer 4, Lib/Analytic).
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module GRH.Analytic.QuadraticTwist.Twist
+import GRH.Analytic.QuadraticTwist.Jacobi
+import GRH.Analytic.Primes
+import GRH.Analytic.QuadraticTwist.Counting
+
+-- −1 − a = −(a + 1) in ℤ.
+theorem tkRinteger.neg_one_sub (a : Integer)
+  shows -integerOne - a = -(a + integerOne)
+proof
+  ring
+
+-- a − 0 = a in ℤ.
+theorem tkJ2integer.sub_zero (a : Integer)
+  shows integerSubValue(a, integerZero) = a
+proof
+  ring
+
+section Twist
+notation ring ℂ := (complexCarrier, complexAdd, complexZero, complexNeg,
+  complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
+
+-- Section: Standard facts
+-- Mathlib's legendreSym.at_neg_one with ZMod.χ₄_nat_three_mod_four (used
+-- in ZeroFreeTwist.lean, zero_density_quadTwist): for a prime
+-- d ≡ 3 mod 4, (−1/d) = −1.
+theorem legendreSign.neg_one_of_three_mod_four (d : Nat)
+  requires prime : Prime(d)
+  requires threeModFour : d % 4 = (3:N)
+  shows legendreSign(d, integerNegValue(integerOne)) = R[-1]
+proof
+  have four : (4:N) ≠ (0:N) by arith
+  obtain ⟨q, qNat, equation⟩ := mod.equation at d, 4 with four
+  rw threeModFour at equation
+  have odd : d = 2 * (2 * q + 1) + 1 by arith
+  have positive : (0:N) < d by arith
+  have iff := negOne.residue_iff with prime, odd
+  have notEven : ¬Even(2 * q + 1)
+    intro even
+    obtain ⟨k, kIn, half⟩ := even
+    have kNat := nat.omega.backward with kIn
+    arith
+  have notResidue : ¬QuadraticResidue(2 * (2 * q + 1), d)
+    intro residue
+    have even := iff.forward with residue
+    exact notEven with even
+  -- −1 ≡ 2(2q + 1) (mod d)
+  have minusOne : integerNegValue(integerOne) ∈ ℤ by typecheck
+  have hInt : integerOfNat(2 * (2 * q + 1)) ∈ ℤ by typecheck
+  have dSplit : integerOfNat(d) =
+      integerAddValue(integerOfNat(2 * (2 * q + 1)), integerOne)
+    rw odd
+    rw [integerOfNat.add, integerOfNat.one]
+  have congruent : IntegerCongruent(integerOfNat(d),
+      integerNegValue(integerOne), integerOfNat(2 * (2 * q + 1)))
+    unfold IntegerCongruent
+    rw (tkRinteger.neg_one_sub at integerOfNat(2 * (2 * q + 1)))
+    rw ← dSplit
+    have self := IntegerDivides.reflexive at integerOfNat(d)
+    exact IntegerDivides.neg_right with self
+  rw (legendreSign.congruent with minusOne, hInt, congruent)
+  have below : 2 * (2 * q + 1) < d by arith
+  have notDivides : ¬IntegerCongruent(integerOfNat(d),
+      integerOfNat(2 * (2 * q + 1)), integerZero)
+    intro divides
+    rw ← integerOfNat.zero at divides
+    have natural := (IntegerCongruent.ofNat_iff at d, 2 * (2 * q + 1),
+      0).forward with divides
+    unfold CongruentMod at natural
+    rw [(mod.of_less with below), mod.zero_left] at natural
+    arith
+  have notSquare : ¬IntegerSquareMod(d, integerOfNat(2 * (2 * q + 1)))
+    intro square
+    have residue := (IntegerSquareMod.iff_residue with positive,
+      hInt).forward with square
+    rw (integerMod.ofNat with positive) at residue
+    rw (mod.of_less with below) at residue
+    exact notResidue with residue
+  exact legendreSign.of_not_square with notDivides, notSquare
+
+-- Congruence modulo m gives congruence modulo every divisor n of m.
+theorem tkJ2congruent.of_dvd (m n : Nat, a b : Set)
+  requires aInteger : a ∈ ℤ
+  requires bInteger : b ∈ ℤ
+  requires divides : n ∣ m
+  requires congruent : IntegerCongruent(integerOfNat(m), a, b)
+  shows IntegerCongruent(integerOfNat(n), a, b)
+proof
+  unfold IntegerCongruent at congruent
+  unfold IntegerCongruent
+  exact IntegerDivides.transitive with (IntegerDivides.of_natural with divides),
+    congruent
+
+-- Congruence modulo coprime m and n gives congruence modulo m n.
+theorem tkJ2congruent.mul (m n : Nat, a b : Set)
+  requires aInteger : a ∈ ℤ
+  requires bInteger : b ∈ ℤ
+  requires coprime : gcd(m, n) = (1:N)
+  requires first : IntegerCongruent(integerOfNat(m), a, b)
+  requires second : IntegerCongruent(integerOfNat(n), a, b)
+  shows IntegerCongruent(integerOfNat(m * n), a, b)
+proof
+  have integerCoprime : IntegerCoprime(integerOfNat(m), integerOfNat(n))
+    unfold IntegerCoprime
+    rw integerGCD.ofNat
+    exact coprime
+  unfold IntegerCongruent at first
+  unfold IntegerCongruent at second
+  unfold IntegerCongruent
+  rw integerOfNat.mul
+  exact IntegerDivides.coprime_product with integerCoprime, first, second
+
+-- For x prime to M (and gcd(M, d) = 1) some y ≡ x mod M, y ≡ 1 mod d is
+-- prime to M d.
+theorem tkJ2lift.exists (M d : Nat, x : Set)
+  requires coprime : gcd(M, d) = (1:N)
+  requires integer : x ∈ ℤ
+  requires xCoprime : IntegerCoprime(x, integerOfNat(M))
+  shows ∃ y ∈ ℤ, IntegerCongruent(integerOfNat(M), y, x) ∧
+    IntegerCongruent(integerOfNat(d), y, integerOne) ∧
+    IntegerCoprime(y, integerOfNat(M * d))
+proof
+  have swapped : gcd(d, M) = (1:N)
+    rw gcd.commutative
+    exact coprime
+  obtain ⟨y, yInteger, oneD, xM⟩ := tkKcrt.one_and at d, M, x with swapped
+  have yIn : y ∈ ℤ by exact yInteger
+  have mInt : integerOfNat(M) ∈ ℤ by typecheck
+  have dInt : integerOfNat(d) ∈ ℤ by typecheck
+  have oneInt : integerOne ∈ ℤ by typecheck
+  have back := IntegerCongruent.symmetric with xM
+  have coprimeM := IntegerCoprime.of_congruent with integer, yIn, mInt, back,
+    xCoprime
+  have oneBack := IntegerCongruent.symmetric with oneD
+  have oneCoprime := IntegerCoprime.one_left with dInt
+  have coprimeD := IntegerCoprime.of_congruent with oneInt, yIn, dInt, oneBack,
+    oneCoprime
+  have both := GRH.Analytic.Legendre.IntegerCoprime.mul_right with yIn, coprimeM, coprimeD
+  exact ⟨y, yIn, xM, oneD, both⟩
+
+-- For y ≡ 1 mod the prime d, ψ·(·/d) takes the value ψ(y) at y.
+theorem tkJ2quadTwist.apply_of_one (M d : Nat, ψ y : Set)
+  requires character : DirichletCharacter(M, ψ)
+  requires prime : Prime(d)
+  requires integer : y ∈ ℤ
+  requires one : IntegerCongruent(integerOfNat(d), y, integerOne)
+  shows quadTwist(M, ψ, d)(y) = ψ(y)
+proof
+  rw (quadTwist.apply with prime, character, integer)
+  have oneInt : integerOne ∈ ℤ by typecheck
+  rw (legendreSign.congruent with integer, oneInt, one)
+  have above := Prime.greater_than_one with prime
+  have notDivides : ¬(d ∣ (1:N))
+    intro divides
+    have oneNonzero : (1:N) ≠ (0:N) by arith
+    have le := divides.le with divides, oneNonzero
+    arith
+  have r1 : CongruentMod((1:N) * (1:N), (1:N), d)
+    have e : (1:N) * (1:N) = (1:N) by arith
+    rw e
+    exact CongruentMod.reflexive at (1:N), d
+  have residue := QuadraticResidue.intro at (1:N), d, (1:N) with r1
+  have value := tkJ2legendreSign.of_residue with prime, notDivides, residue
+  rw integerOfNat.one at value
+  rw value
+  rw complexOfReal.one
+  have ψValue := DirichletCharacter.value with character, integer
+  ring
+
+-- ZeroFreeTwist.lean, zero_density_quadTwist (its last step, "the twist
+-- of a primitive character by the Legendre symbol of a new prime is
+-- primitive", through conductor_mul_dvd_lcm_conductor): for ψ primitive
+-- modulo M and an odd prime d prime to M, ψ·(·/d) is primitive modulo
+-- M d.
+theorem quadTwist.primitive (M d : Nat, ψ : Set)
+  requires positive : (1:N) ≤ M
+  requires character : DirichletCharacter(M, ψ)
+  requires primitive : PrimitiveCharacter(M, ψ)
+  requires prime : Prime(d)
+  requires odd : d ≠ (2:N)
+  requires coprime : gcd(M, d) = (1:N)
+  shows PrimitiveCharacter(M * d, quadTwist(M, ψ, d))
+proof
+  have twisted := quadTwist.character with prime, character
+  have above := Prime.greater_than_one with prime
+  have mNonzero : M ≠ (0:N) by arith
+  have dNonzero : d ≠ (0:N) by arith
+  have mPositive : 0 < M by arith
+  have factors := conductor.factors with twisted
+  have cNat := conductor.natural with twisted
+  have cDivides := conductor.dvd with twisted
+  have split := divides.coprime_split at M, d, conductor(M * d,
+    quadTwist(M, ψ, d)) with mNonzero, dNonzero, coprime, cDivides
+  have g1M := gcd.divides_right at conductor(M * d, quadTwist(M, ψ, d)), M
+  have g2D := gcd.divides_right at conductor(M * d, quadTwist(M, ψ, d)), d
+  have gCoprime := coprime.of_divides with coprime, g1M, g2D
+  obtain ⟨_, φ, φCharacter, agree⟩ := factors
+  have mInt : integerOfNat(M) ∈ ℤ by typecheck
+  have dInt : integerOfNat(d) ∈ ℤ by typecheck
+  have oneInt : integerOne ∈ ℤ by typecheck
+  -- ψ factors through gcd(c, M), so gcd(c, M) = M
+  have agreeψ : ∀ x ∈ ℤ, ∀ y ∈ ℤ, IntegerCoprime(x, integerOfNat(M)) →
+      IntegerCoprime(y, integerOfNat(M)) →
+      IntegerCongruent(integerOfNat(gcd(conductor(M * d, quadTwist(M, ψ, d)),
+        M)), x, y) → ψ(x) = ψ(y)
+    intros x xInt y yInt xCoprime yCoprime xy
+    obtain ⟨x1, x1Int, x1M, x1D, x1Coprime⟩ := tkJ2lift.exists with coprime,
+      xInt, xCoprime
+    obtain ⟨y1, y1Int, y1M, y1D, y1Coprime⟩ := tkJ2lift.exists with coprime,
+      yInt, yCoprime
+    have xValue := tkJ2quadTwist.apply_of_one with character, prime, x1Int, x1D
+    have yValue := tkJ2quadTwist.apply_of_one with character, prime, y1Int, y1D
+    have xPeriodic := DirichletCharacter.congruent with character, x1Int, xInt,
+      x1M
+    have yPeriodic := DirichletCharacter.congruent with character, y1Int, yInt,
+      y1M
+    have x1g := tkJ2congruent.of_dvd with x1Int, xInt, g1M, x1M
+    have y1g := tkJ2congruent.of_dvd with y1Int, yInt, g1M, y1M
+    have yBack := IntegerCongruent.symmetric with y1g
+    have mid := IntegerCongruent.transitive with x1g, xy
+    have first := IntegerCongruent.transitive with mid, yBack
+    have y1DBack := IntegerCongruent.symmetric with y1D
+    have bothD := IntegerCongruent.transitive with x1D, y1DBack
+    have second := tkJ2congruent.of_dvd with x1Int, y1Int, g2D, bothD
+    have whole := tkJ2congruent.mul with x1Int, y1Int, gCoprime, first, second
+    rw ← split at whole
+    have φSame := DirichletCharacter.congruent with φCharacter, x1Int, y1Int,
+      whole
+    have χx := agree with x1, x1Int, x1Coprime
+    have χy := agree with y1, y1Int, y1Coprime
+    rw ← xPeriodic
+    rw ← yPeriodic
+    rw [← xValue, ← yValue, χx, χy, φSame]
+  have through := FactorsThrough.of_agree at M, ψ, gcd(conductor(M * d,
+    quadTwist(M, ψ, d)), M) with character, mPositive, agreeψ, g1M
+  have least := conductor.least with character, through
+  unfold PrimitiveCharacter at primitive
+  rw primitive at least
+  have g1Le := divides.le with g1M, mNonzero
+  have g1Eq : gcd(conductor(M * d, quadTwist(M, ψ, d)), M) = M by arith
+  -- gcd(c, d) = d, for gcd(c, d) = 1 would make the twist factor through M
+  have g2Nat : Nat(gcd(conductor(M * d, quadTwist(M, ψ, d)), d)) by typecheck
+  have g2Eq : gcd(conductor(M * d, quadTwist(M, ψ, d)), d) = d
+    by_contra notD
+    have g2Le := divides.le with g2D, dNonzero
+    have g2Lt : gcd(conductor(M * d, quadTwist(M, ψ, d)), d) < d by arith
+    have g2In := membership.of_Less at gcd(conductor(M * d,
+      quadTwist(M, ψ, d)), d), d with *, *, g2Lt
+    have g2One := Prime.divisor with prime, g2Nat, g2In, g2D
+    rw [g1Eq, g2One] at split
+    obtain ⟨a, aInt, aNotZero, aNotSquare⟩ := tkKnonresidue.exists with prime,
+      odd
+    obtain ⟨n, nInteger, nM, nD⟩ := tkKcrt.one_and at M, d, a with coprime
+    have nInt : n ∈ ℤ by exact nInteger
+    have nBack := IntegerCongruent.symmetric with nM
+    have oneCoprime := IntegerCoprime.one_left with mInt
+    have coprimeM := IntegerCoprime.of_congruent with oneInt, nInt, mInt, nBack,
+      oneCoprime
+    have aCoprime : IntegerCoprime(a, integerOfNat(d))
+      have cases := Prime.integer_coprime_or_divides with prime, aInt
+      cases cases with yes | divides
+      . exact yes
+      . exfalso
+        apply aNotZero
+        unfold IntegerCongruent
+        rw (tkJ2integer.sub_zero at a)
+        exact divides
+    have aBack := IntegerCongruent.symmetric with nD
+    have coprimeD := IntegerCoprime.of_congruent with aInt, nInt, dInt, aBack,
+      aCoprime
+    have nCoprime := GRH.Analytic.Legendre.IntegerCoprime.mul_right with nInt,
+      coprimeM, coprimeD
+    have mdInt : integerOfNat(M * d) ∈ ℤ by typecheck
+    have oneMd := IntegerCoprime.one_left with mdInt
+    have nValue := quadTwist.apply with prime, character, nInt
+    rw (legendreSign.congruent with nInt, aInt, nD) at nValue
+    rw (legendreSign.of_not_square with aNotZero, aNotSquare) at nValue
+    rw (DirichletCharacter.congruent with character, nInt, oneInt, nM) at nValue
+    rw (DirichletCharacter.one with character) at nValue
+    have mOne : M * (1:N) = M by arith
+    rw mOne at split
+    have nOne : IntegerCongruent(integerOfNat(conductor(M * d,
+        quadTwist(M, ψ, d))), n, integerOne)
+      rw split
+      exact nM
+    have φSame := DirichletCharacter.congruent with φCharacter, nInt, oneInt,
+      nOne
+    have χn := agree with n, nInt, nCoprime
+    have χ1 := agree with integerOne, oneInt, oneMd
+    rw (DirichletCharacter.one with twisted) at χ1
+    have chain : ℂ[complexOne * complexOfReal(R[-1])] = complexOne
+      rw [← nValue, χn, φSame, ← χ1]
+    have one : R[1] ∈ ℝ by typecheck
+    have minus : R[-1] ∈ ℝ by typecheck
+    have cOne := complexOfReal.one
+    have simplified : complexOfReal(R[-1]) = complexOfReal(R[1])
+      rw cOne
+      have m : complexOfReal(R[-1]) ∈ complexCarrier by typecheck
+      have e : ℂ[complexOne * complexOfReal(R[-1])] = complexOfReal(R[-1]) by
+        ring
+      rw ← e
+      rw chain
+      ring
+    have bad := complexOfReal.injective with simplified
+    linarith
+  unfold PrimitiveCharacter
+  rw [g1Eq, g2Eq] at split
+  exact split
+
+-- ZeroFreeTwist.lean, zero_density_quadTwist (its use of quadTwist_apply
+-- at −1): for a prime d ≡ 3 mod 4, ψ·(·/d) has the parity opposite to ψ.
+theorem quadTwist.parity (M d j k : Nat, ψ : Set)
+  requires character : DirichletCharacter(M, ψ)
+  requires prime : Prime(d)
+  requires threeModFour : d % 4 = (3:N)
+  requires opposite : j + k = (1:N)
+  requires parity : HasParity(ψ, k)
+  shows HasParity(quadTwist(M, ψ, d), j)
+proof
+  have minusOne : integerNegValue(integerOne) ∈ ℤ by typecheck
+  have twist := quadTwist.apply with prime, character, minusOne
+  rw (legendreSign.neg_one_of_three_mod_four with prime, threeModFour) at
+    twist
+  have one : R[1] ∈ ℝ by typecheck
+  have cast : complexOfReal(R[-1]) = ℂ[-1]
+    rw [complexOfReal.neg, complexOfReal.one]
+  rw cast at twist
+  unfold HasParity at parity
+  unfold HasParity
+  rcases parity with ⟨kZero, even⟩ | ⟨kOne, odd⟩
+  . right
+    have jOne : j = (1:N) by arith
+    refine ⟨jOne, ?_⟩
+    rw [twist, even]
+    ring
+  . left
+    have jZero : j = (0:N) by arith
+    refine ⟨jZero, ?_⟩
+    rw [twist, odd]
+    ring
+
+-- The twist of the character induced from ψ is induced from the twist
+-- of ψ (the source's quadTwist (ψ.changeLevel f) d =
+-- (quadTwist ψ d).changeLevel _, by changeLevel_trans).
+theorem tkRquadTwist.changeLevel (N M d : Nat, ψ : Set)
+  requires divides : M ∣ N
+  requires character : DirichletCharacter(M, ψ)
+  requires prime : Prime(d)
+  shows quadTwist(N, changeLevel(N, ψ), d) =
+    changeLevel(N * d, quadTwist(M, ψ, d))
+proof
+  have induced := changeLevel.character with divides, character
+  have left := quadTwist.character with prime, induced
+  have twisted := quadTwist.character with prime, character
+  have dd := divides.reflexive at d
+  have levels := divides.mul_mono with divides, dd
+  have right := changeLevel.character with levels, twisted
+  have leftFunction := DirichletCharacter.function with left
+  have rightFunction := DirichletCharacter.function with right
+  apply FunctionBetween.ext at quadTwist(N, changeLevel(N, ψ), d),
+    changeLevel(N * d, quadTwist(M, ψ, d)), ℤ, complexCarrier with
+    leftFunction, rightFunction
+  intros a integer
+  by_cases coprime : IntegerCoprime(a, integerOfNat(N * d))
+  . have twistValue := DirichletCharacter.value with twisted, integer
+    rw (changeLevel.coprime with integer, coprime, twistValue)
+    rw (quadTwist.apply with prime, induced, integer)
+    rw (quadTwist.apply with prime, character, integer)
+    have modulus : integerOfNat(N * d) ∈ ℤ by typecheck
+    have level : integerOfNat(N) ∈ ℤ by typecheck
+    have factor := divides.mul_left_self at N, d
+    have integerFactor := IntegerDivides.of_natural with factor
+    have coprimeN := IntegerCoprime.of_divides with integer, modulus, level,
+      integerFactor, coprime
+    have ψValue := DirichletCharacter.value with character, integer
+    rw (changeLevel.coprime with integer, coprimeN, ψValue)
+  . have leftZero := DirichletCharacter.not_coprime with left, integer,
+      coprime
+    rw [leftZero, (changeLevel.not_coprime with integer, coprime)]
+
+-- ZeroFreeTwist.lean, zero_density_quadTwist (its simp with
+-- LFunction_changeLevel and prod_euler_factor_ne_zero): for ψ modulo a
+-- divisor M of N, an odd prime d prime to N and re s > 0, if
+-- L(s, changeLevel(N, ψ)·(·/d)) = 0 then L(s, ψ·(·/d)) = 0.
+theorem quadTwist.LFunction_eq_zero_of_changeLevel (N M d : Nat, ψ s : Set)
+  requires positive : (1:N) ≤ N
+  requires divides : M ∣ N
+  requires character : DirichletCharacter(M, ψ)
+  requires prime : Prime(d)
+  requires odd : d ≠ (2:N)
+  requires coprime : gcd(N, d) = (1:N)
+  requires hs : s ∈ complexCarrier
+  requires right : (0:R) < complexRe(s)
+  requires zero : LFunction(N * d, quadTwist(N, changeLevel(N, ψ), d), s) =
+    ℂ[0]
+  shows LFunction(M * d, quadTwist(M, ψ, d), s) = ℂ[0]
+proof
+  have same := tkRquadTwist.changeLevel with divides, character, prime
+  rw same at zero
+  have twisted := quadTwist.character with prime, character
+  have dd := divides.reflexive at d
+  have levels := divides.mul_mono with divides, dd
+  have coprimeM := coprime.of_divides_left with coprime, divides
+  have nonPrincipal := quadTwist.ne_principal with prime, odd, coprimeM,
+    character
+  have notPole : quadTwist(M, ψ, d) ≠ principalCharacter(M * d) ∨
+      s ≠ ℂ[1] by
+    left
+    exact nonPrincipal
+  have two := Prime.two_le with prime
+  have nZero : 0 < N by arith
+  have dZero : 0 < d by arith
+  have both : 0 < N ∧ 0 < d := ⟨nZero, dZero⟩
+  have productPositive := (mul.positive_iff at N, d).backward with both
+  have ndPositive : 1 ≤ N * d by arith
+  have factor := LFunction.changeLevel with ndPositive, levels, twisted, hs,
+    notPole
+  rw factor at zero
+  have values := DirichletCharacter.function with twisted
+  have lValue := LFunction.closed at M * d, quadTwist(M, ψ, d), s with values,
+    hs
+  have product := levelProduct.member at N * d, quadTwist(M, ψ, d), s,
+    succ(N * d) with values, hs
+  have nonzero := levelProduct.nonzero at N * d, M * d, quadTwist(M, ψ, d),
+    s, succ(N * d) with twisted, hs, right
+  have swap : ℂ[levelProduct(N * d, quadTwist(M, ψ, d), s, succ(N * d)) *
+      LFunction(M * d, quadTwist(M, ψ, d), s)] = ℂ[0]
+    have comm : ℂ[levelProduct(N * d, quadTwist(M, ψ, d), s, succ(N * d)) *
+        LFunction(M * d, quadTwist(M, ψ, d), s)] =
+        ℂ[LFunction(M * d, quadTwist(M, ψ, d), s) *
+        levelProduct(N * d, quadTwist(M, ψ, d), s, succ(N * d))] by ring
+    rw comm
+    exact zero
+  exact complexMul.eq_zero_cancel_left with product, lValue, nonzero, swap
+
+-- Section: The theta series of the twist
+-- ZeroFreeTwist.lean, zero_density_quadTwist (its step E): the theta
+-- tails of ψ·(·/d) and of μψ·(·/d) are those of n ↦ ψ(n)(−d/n) and
+-- n ↦ ψ(n)μ(n)(−d/n).
+theorem quadTwist.thetaTail (M d j : Nat, ψ : Set, r : Real)
+  requires character : DirichletCharacter(M, ψ)
+  requires prime : Prime(d)
+  requires sevenModEight : d % 8 = (7:N)
+  shows thetaTailIntegral(j, characterCoefficients(quadTwist(M, ψ, d)), r) =
+      thetaTailIntegral(j,
+        jacobiTwistCoefficients(characterCoefficients(ψ), d), r) ∧
+    thetaTailIntegral(j, coefficientMul(characterCoefficients(
+        quadTwist(M, ψ, d)), moebiusCoefficients), r) =
+      thetaTailIntegral(j, jacobiTwistCoefficients(coefficientMul(
+        characterCoefficients(ψ), moebiusCoefficients), d), r)
+proof
+  have twisted := quadTwist.character with prime, character
+  have legendre : ∀ n ∈ ℕ, complexOfReal(legendreSign(d,
+      integerOfNat(succ(n)))) = complexOfReal(jacobiSign(integerNegValue(
+      integerOfNat(d)), succ(n)))
+    intros n nIn
+    have one : (1:N) ≤ succ(n) by arith
+    rw (legendreSign.eq_jacobiSign_neg with prime, sevenModEight, one)
+  have plain : ∀ n ∈ ℕ, characterCoefficients(quadTwist(M, ψ, d))(succ(n)) =
+      jacobiTwistCoefficients(characterCoefficients(ψ), d)(succ(n))
+    intros n nIn
+    have index : succ(n) ∈ ℕ by typecheck
+    have integer : integerOfNat(succ(n)) ∈ ℤ by typecheck
+    rw [(characterCoefficients.eval with index), jacobiTwistCoefficients.apply,
+      (characterCoefficients.eval with index),
+      (quadTwist.apply with prime, character, integer), (legendre with n, nIn)]
+  have weighted : ∀ n ∈ ℕ, coefficientMul(characterCoefficients(
+      quadTwist(M, ψ, d)), moebiusCoefficients)(succ(n)) =
+      jacobiTwistCoefficients(coefficientMul(characterCoefficients(ψ),
+        moebiusCoefficients), d)(succ(n))
+    intros n nIn
+    have index : succ(n) ∈ ℕ by typecheck
+    have integer : integerOfNat(succ(n)) ∈ ℤ by typecheck
+    have ψValue := DirichletCharacter.value with character, integer
+    have μFunction := moebiusCoefficients.function
+    have μValue := FunctionBetween.apply_closed with μFunction, index
+    have legendreValue := legendreSign.real at d, integerOfNat(succ(n))
+    have castValue : complexOfReal(legendreSign(d, integerOfNat(succ(n)))) ∈
+      complexCarrier by typecheck
+    rw [(coefficientMul.eval with index), (characterCoefficients.eval with
+      index), (quadTwist.apply with prime, character, integer),
+      jacobiTwistCoefficients.apply, ← (legendre with n, nIn),
+      (coefficientMul.eval with index), (characterCoefficients.eval with
+      index)]
+    ring
+  have first := tkRthetaTailIntegral.congr at j,
+    characterCoefficients(quadTwist(M, ψ, d)),
+    jacobiTwistCoefficients(characterCoefficients(ψ), d), r with plain
+  have second := tkRthetaTailIntegral.congr at j, coefficientMul(
+    characterCoefficients(quadTwist(M, ψ, d)), moebiusCoefficients),
+    jacobiTwistCoefficients(coefficientMul(characterCoefficients(ψ),
+      moebiusCoefficients), d), r with weighted
+  exact ⟨first, second⟩
+
+end Twist
