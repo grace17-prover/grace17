@@ -279,7 +279,7 @@ copyright = f'''<div class="copyright">
 <p>The Grace17 source code printed in this book, like Grace17 and its library Cumulus, is licensed under the Apache License, Version 2.0 (www.apache.org/licenses/LICENSE-2.0). The examples and exercises may be used, copied, and adapted under the terms of that license.</p>
 <p>This version was typeset from Grace17 {BOOK['grace17']} (github.com/grace17-prover/grace17, commit {BOOK['commit']}). The book may be read online, free of charge, at grace17.org/book.</p>
 <p>Cover and illustrations by the author, inspired (at least!) by Zermelo, Gödel, and Oliver Byrne's <em>The First Six Books of the Elements of Euclid</em> (1847).<br>
-Typeset in STIX Two Text and JetBrains Mono.</p>
+Typeset in STIX Two Text and Menlo.</p>
 <p>Version {BOOK['version']}, revised {BOOK['revised']}</p>
 <p>{edition}</p>
 </div>'''
