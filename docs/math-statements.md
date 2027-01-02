@@ -27,8 +27,9 @@ proof
 
 A theorem has three parts. The **binders** `(A B C : Set)` name the objects
 it is about. Each **`requires`** line is a hypothesis, here named `AB` and
-`BC` so the proof can refer to them. The **`shows`** line is the conclusion, which the theorem
-asserts under those hypotheses.
+`BC` so the proof can refer to them. The **`shows`** line is the
+conclusion, which the theorem asserts and must be proved under those
+hypotheses.
 
 The proof is a sequence of steps, each justified by the rules of
 first-order logic from the axioms of set theory, definitions, and theorems
