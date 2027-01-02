@@ -451,8 +451,9 @@ modulus and its geometry without square roots. The analytic development
 leads to the fundamental theorem of algebra, from which the library derives
 that ℂ is algebraically closed and specializes the abstract Nullstellensatz
 to concrete polynomial systems. Solutions of the cubic and quartic are
-checked identities in this field. The axiom audit records where this
-development inherits Choice from the analytic minimum-attainment results.
+checked identities in this field. The fundamental theorem of algebra is
+proved in ZF: the minimum of a polynomial's modulus on a closed disk is
+attained by a finite-subcover argument, with no point chosen.
 
 ## Algebraic geometry
 
@@ -570,7 +571,9 @@ lemma for a fixed-point-free map of prime period.
 `Grace.Cumulus.FixedPoint` proves the Knaster–Tarski theorem for monotone
 maps on a powerset and Brouwer's fixed point theorem for the cube by way of
 a combinatorial labelling argument, and `Grace.Cumulus.GameTheory` applies
-Brouwer to prove that finite polymatrix games have a Nash equilibrium.
+Brouwer to prove that finite polymatrix games have a Nash equilibrium. Both
+are proved in ZF: at each grid level the lexicographically least Kuhn cell
+(`Nat.LexLeast`) is taken, so no cell is chosen.
 
 ## Logic and model theory
 

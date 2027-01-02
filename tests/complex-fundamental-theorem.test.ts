@@ -20,15 +20,19 @@ test('FTA, square roots and concrete Nullstellensatz have no inherited admission
     assert.equal(audit.complete, true, name);
     assert.deepEqual(audit.hereditary.filter(a=>/sorry/i.test(a)), [], name);
   }
+  // FTA attains the minimum modulus by a finite subcover, so it and the
+  // square roots are ZF; the Nullstellensatz still uses Choice.
   for (const name of [
     'Grace.Cumulus.Complex.FundamentalTheorem.complexes.fundamental_theorem_of_algebra',
     'Grace.Cumulus.Complex.QuadraticRoots.complex.square_root',
+  ]) assert.deepEqual(auditTheoremAxioms(kernel, name).hereditary.filter(a=>/choice/i.test(a)), [], name);
+  for (const name of [
     'Grace.Cumulus.Complex.Nullstellensatz.complexes.weak_nullstellensatz',
     'Grace.Cumulus.Complex.Nullstellensatz.complexes.unsatisfiable_iff_certificate',
-  ]) assert.ok(auditTheoremAxioms(kernel, name).hereditary.includes('set.globalChoice'), name);
+  ]) assert.ok(auditTheoremAxioms(kernel, name).hereditary.includes('set.choice'), name);
   const quadratic = auditTheoremAxioms(kernel, 'Grace.Cumulus.Complex.QuadraticRoots.complex.square_root');
   assert.equal(quadratic.complete, true);
-  t.diagnostic(`${names.length} new theorem entries audited without admissions; Global Choice is explicit`);
+  t.diagnostic(`${names.length} new theorem entries audited without admissions; FTA is ZF and Choice in the Nullstellensatz is explicit`);
 });
 test('the ordinary Complex entrypoint remains ZF and the direction algebra is choice-free', t => {
   const kernel = createZfKernel();

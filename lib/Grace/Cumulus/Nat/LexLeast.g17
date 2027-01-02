@@ -1,0 +1,201 @@
+-- Lexicographically least members of inhabited sets of finite sequences of
+-- naturals, in ZF: a canonical pick from a grid that needs no Choice.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Nat.LexLeast
+import Least
+import Set.Function.Space
+
+-- y comes before x in the first m coordinates: the two agree below some
+-- j ∈ m, and y is smaller at j.
+predicate PrefixBefore (m y x : Set) :=
+  ∃ j ∈ m, (∀ i ∈ j, y(i) = x(i)) ∧ y(j) < x(j)
+
+-- The members of S that agree with x below m, and their values at m.
+def prefixAgreeing (S x m : Set) : Set := { y ∈ S | ∀ i ∈ m, y(i) = x(i) }
+
+def coordinateValues (T m : Set) : Set := { y(m) | y ∈ T }
+
+theorem natural.member_transitive (m : Nat) (i j : Set)
+  requires inner : i ∈ j
+  requires outer : j ∈ m
+  shows i ∈ m
+proof
+  have jNat := natural.member at m with j, outer
+  have iNat := natural.member at j with i, inner
+  have first := Less.of_membership with inner
+  have second := Less.of_membership with outer
+  have both : i < m by arith
+  exact membership.of_Less with both
+
+-- The least value at m among the members agreeing with x below m gives a
+-- member that no other comes before in the first m + 1 coordinates.
+theorem PrefixBefore.exists_least (n : Nat) (S : Set, m : Nat)
+  requires sequences : S ⊆ functionSpace(n, ℕ)
+  requires inhabited : Nonempty(S)
+  shows m ⊆ n → ∃ x ∈ S, ∀ y ∈ S, ¬PrefixBefore(m, y, x)
+proof
+  induction m
+  | zero =>
+    intro within
+    obtain ⟨x, xIn⟩ := inhabited
+    witness x
+    refine ⟨xIn, ?_⟩
+    intros y yIn before
+    obtain ⟨j, jIn, agree, less⟩ := before
+    rw nat.zero at jIn
+    exact set.empty with jIn
+  | succ(k) using ih =>
+    intro within
+    have kIn : k ∈ n := within with k, (membership.self_successor at k)
+    have kWithin : k ⊆ n
+      intros i iIn
+      exact natural.member_transitive at n, i, k with iIn, kIn
+    obtain ⟨x, xIn, least⟩ := ih with kWithin
+    have xAgrees : x ∈ prefixAgreeing(S, x, k)
+      apply prefixAgreeing.membership.backward
+      refine ⟨xIn, ?_⟩
+      intros i iIn
+      rfl
+    have valueIn := coordinateValues.membership.backward at
+      prefixAgreeing(S, x, k), k, x(k) with ⟨x, xAgrees, rfl⟩
+    have valuesInhabited : Nonempty(coordinateValues(prefixAgreeing(S, x, k), k)) :=
+      ⟨x(k), valueIn⟩
+    have valuesNatural : coordinateValues(prefixAgreeing(S, x, k), k) ⊆ ℕ
+      intros v vIn
+      obtain ⟨y, yAgrees, value⟩ := coordinateValues.membership.forward with vIn
+      obtain ⟨yIn, yPrefix⟩ := prefixAgreeing.membership.forward with yAgrees
+      have yFunction := functionSpace.mem_iff.forward with (sequences with y, yIn)
+      have natural := FunctionBetween.apply_closed with yFunction, kIn
+      rwa ← value
+    have cIn := leastNatural.member at coordinateValues(prefixAgreeing(S, x, k), k) with
+      valuesInhabited, valuesNatural
+    obtain ⟨z, zAgrees, zValue⟩ := coordinateValues.membership.forward with cIn
+    obtain ⟨zIn, zPrefix⟩ := prefixAgreeing.membership.forward with zAgrees
+    witness z
+    refine ⟨zIn, ?_⟩
+    intros y yIn before
+    obtain ⟨j, jIn, agree, less⟩ := before
+    have yFunction := functionSpace.mem_iff.forward with (sequences with y, yIn)
+    have zFunction := functionSpace.mem_iff.forward with (sequences with z, zIn)
+    have alternatives := membership.successor_forward{n := k} with jIn
+    cases alternatives with earlier | atM
+    . apply least with y, yIn
+      unfold PrefixBefore
+      witness j
+      refine ⟨earlier, ?_, ?_⟩
+      . intros i iIn
+        have iBelow := natural.member_transitive at k, i, j with iIn, earlier
+        have yz := agree with i, iIn
+        have zx := zPrefix with i, iBelow
+        rw [yz, zx]
+      . have zx := zPrefix with j, earlier
+        rwa zx at less
+    . rw atM at agree
+      rw atM at less
+      have yAgrees : y ∈ prefixAgreeing(S, x, k)
+        apply prefixAgreeing.membership.backward
+        refine ⟨yIn, ?_⟩
+        intros i iIn
+        have yz := agree with i, iIn
+        have zx := zPrefix with i, iIn
+        rw [yz, zx]
+      have yValueIn := coordinateValues.membership.backward at
+        prefixAgreeing(S, x, k), k, y(k) with ⟨y, yAgrees, rfl⟩
+      have yNatural := FunctionBetween.apply_closed with yFunction, kIn
+      have zNatural := FunctionBetween.apply_closed with zFunction, kIn
+      have yNat := nat.omega.backward with yNatural
+      have zNat := nat.omega.backward with zNatural
+      have bound := leastNatural.least at
+        coordinateValues(prefixAgreeing(S, x, k), k), y(k) with
+          valuesInhabited, valuesNatural, yValueIn
+      rw ← zValue at bound
+      arith
+
+-- Two members that neither comes before the other are equal: the first
+-- coordinate where they differ would put one before the other.
+theorem PrefixBefore.least_unique (n : Nat) (x y : Set)
+  requires xFunction : x : n → ℕ
+  requires yFunction : y : n → ℕ
+  requires xFirst : ¬PrefixBefore(n, y, x)
+  requires yFirst : ¬PrefixBefore(n, x, y)
+  shows x = y
+proof
+  by_contra different
+  have somewhere : ∃ i ∈ n, x(i) ≠ y(i)
+    by_contra none
+    apply different
+    apply FunctionBetween.ext with xFunction, yFunction
+    intros i iIn
+    by_contra unequal
+    apply none
+    witness i
+    refine ⟨iIn, unequal⟩
+  obtain ⟨i, iIn, unequal⟩ := somewhere
+  have differences : Nonempty({ k ∈ n | x(k) ≠ y(k) }) := ⟨i, ⟨iIn, unequal⟩⟩
+  have within : { k ∈ n | x(k) ≠ y(k) } ⊆ ℕ
+    intros k kIn
+    have kN : k ∈ n := kIn.left
+    have kNat := natural.member at n with k, kN
+    exact nat.omega.forward with kNat
+  have selected := leastNatural.selected at { k ∈ n | x(k) ≠ y(k) } with
+    differences, within
+  obtain ⟨jNatural, ⟨jIn, jDiffers⟩, jMinimal⟩ := selected
+  have agree : ∀ l ∈ leastNatural({ k ∈ n | x(k) ≠ y(k) }),
+      x(l) = y(l)
+    intros l lIn
+    have lN := natural.member_transitive at n, l,
+      leastNatural({ k ∈ n | x(k) ≠ y(k) }) with lIn, jIn
+    by_contra unequalL
+    exact jMinimal with l, lIn, ⟨lN, unequalL⟩
+  have xNatural := FunctionBetween.apply_closed with xFunction, jIn
+  have yNatural := FunctionBetween.apply_closed with yFunction, jIn
+  have xNat := nat.omega.backward with xNatural
+  have yNat := nat.omega.backward with yNatural
+  have comparison := Less.trichotomy with xNat, yNat
+  cases comparison with xLess | rest
+  . apply yFirst
+    unfold PrefixBefore
+    witness leastNatural({ k ∈ n | x(k) ≠ y(k) })
+    refine ⟨jIn, agree, xLess⟩
+  . cases rest with same | yLess
+    . exact jDiffers with same
+    . apply xFirst
+      unfold PrefixBefore
+      witness leastNatural({ k ∈ n | x(k) ≠ y(k) })
+      refine ⟨jIn, ?_, yLess⟩
+      intros l lIn
+      have xy := agree with l, lIn
+      rw xy
+
+-- The lexicographically least member of an inhabited set of sequences
+-- n → ℕ. It is defined by its property, so no choice is made.
+defunique lexLeast (n S : Set) (x ∈ S) :=
+  ∀ y ∈ S, ¬PrefixBefore(n, y, x)
+requires nNat : Nat(n)
+requires sequences : S ⊆ functionSpace(n, ℕ)
+requires inhabited : Nonempty(S)
+proof
+  have whole : n ⊆ n
+    intros i iIn
+    exact iIn
+  have least := PrefixBefore.exists_least at n, S, n with sequences, inhabited
+  exact least with whole
+uniqueness
+  intros x xIn xLeast y yIn yLeast
+  have xFunction := functionSpace.mem_iff.forward with (sequences with x, xIn)
+  have yFunction := functionSpace.mem_iff.forward with (sequences with y, yIn)
+  have xFirst := xLeast with y, yIn
+  have yFirst := yLeast with x, xIn
+  exact PrefixBefore.least_unique at n, x, y with xFunction, yFunction, xFirst, yFirst
+
+theorem lexLeast.member (n : Nat) (S : Set)
+  requires sequences : S ⊆ functionSpace(n, ℕ)
+  requires inhabited : Nonempty(S)
+  shows lexLeast(n, S) ∈ S
+proof
+  have selected := lexLeast.selected at n, S with *
+  exact selected.left
