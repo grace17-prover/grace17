@@ -1,14 +1,17 @@
--- Numbering lists of naturals, and so machines: [] has number 0 and
--- x :: xs the pairing code 2^x · (2c + 1) of x with the number c of xs.
--- The numbering is injective, and decoding the number of M gives M.
+-- Numbering machines. Lists of naturals are numbered injectively: [] has
+-- number 0 and x :: xs the pairing code 2^x · (2c + 1) of x with the number
+-- c of xs. A machine is written as a list of instruction codes and numbered
+-- by its list; every natural decodes to a machine, and decoding the number
+-- of M gives M back.
 -- Part of Cumulus, the Grace17 mathematics library.
 -- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
 -- Released under the Apache License 2.0. See LICENSE in the repository root.
 -- Authors: Grant Passmore
 
 module Grace.Cumulus.Computation.MachineCodes
+import Turing
 import Cardinal.CountableClosure
-import List.Lists
+import List.Range
 
 def listCode (xs : List(ℕ)) → Nat
   | [] => 0
@@ -69,8 +72,8 @@ proof
       have tails := ih at rest with restList, codes
       rw [same, heads, tails]
 
--- The machine with number e: the list with that number, or [] if none.
-defunique decodeMachine (e : Set) (M ∈ lists(ℕ)) :=
+-- The list with number e, or [] if none.
+defunique decodeList (e : Set) (M ∈ lists(ℕ)) :=
   (∃ xs ∈ lists(ℕ), listCode(xs) = e ∧ M = xs) ∨
     ((¬∃ xs ∈ lists(ℕ), listCode(xs) = e) ∧ M = [])
 proof
@@ -101,10 +104,10 @@ uniqueness
       exact noneM.left with ⟨ys, ysMember, ysCode⟩
     . cc
 
-theorem decodeMachine.code (M : List(ℕ))
-  shows decodeMachine(listCode(M)) = M
+theorem decodeList.code (M : List(ℕ))
+  shows decodeList(listCode(M)) = M
 proof
-  obtain ⟨member, property⟩ := decodeMachine.selected at listCode(M) with *
+  obtain ⟨member, property⟩ := decodeList.selected at listCode(M) with *
   have listed : M ∈ lists(ℕ) by typecheck
   cases property with found | none
   . obtain ⟨xs, xsMember, xsCode, shape⟩ := found
@@ -112,3 +115,308 @@ proof
     cc
   . exfalso
     exact none.left with ⟨M, listed, rfl⟩
+
+-- A move as a digit, right as 1 and left as 0, and back.
+def moveDigit (m : Set) : Set := if m = Move.right then 1 else 0
+def digitMove (d : Set) : Set := if d = 1 then Move.right else Move.left
+
+-- The instruction of M in working state q reading a, as 6q′ + 2b + d.
+def actionCode (q b d : Nat) : Nat := 6 * q + 2 * b + d
+def instructionCode (M q a : Set) : Set :=
+  actionCode(nextState(M, q, a), written(M, q, a), moveDigit(direction(M, q, a)))
+
+-- M as a list: the instruction for state q reading a sits at index 3q + a.
+def codeAt (M i : Set) : Set :=
+  if i < 3 * (M.states:N) then instructionCode(M, i / 3, i % 3) else 0
+def encode (M : Set) : Set := listMap{ℕ}((i ∈ ℕ ↦ codeAt(M, i)), listRange(3 * (M.states:N)))
+
+def machineCode (M : Set) : Set := listCode(encode(M))
+
+-- The transition a natural c = 6q′ + 2b + d describes in a machine with n
+-- working states: go to q′, or to n + 1 if q′ is larger, write b mod 3, and
+-- move by the digit d mod 2.
+def decodeAction (n c : Nat) : Set := ((natMin(c / 6, n + 1), (c / 2) % 3), digitMove(c % 2))
+
+-- The machine a list of naturals describes: ⌊|xs| / 3⌋ working states, the
+-- instruction for state q reading a at index 3q + a.
+def listMachine (xs : Set) : Set :=
+  Machine.mk(length{ℕ}(xs) / 3, (p ∈ (length{ℕ}(xs) / 3) × 3 ↦
+    decodeAction(length{ℕ}(xs) / 3, listCoefficient{ℕ}(0, xs, 3 * (fst(p):N) + (snd(p):N)))))
+
+def decodeMachine (e : Set) : Set := listMachine(decodeList(e))
+
+theorem moveDigit.digit (m : Set)
+  requires move : m ∈ moves
+  shows Nat(moveDigit(m)) ∧ moveDigit(m) < 2 ∧ digitMove(moveDigit(m)) = m
+proof
+  unfold moves at move
+  have distinct := Move.inductive.disjoint.left.right
+  have zeroNat : Nat(0) by typecheck
+  have oneNat : Nat(1) by typecheck
+  simp at move
+  cases move with isLeft | isRight
+  . have notRight : m ≠ Move.right
+      rw isLeft
+      exact distinct
+    have zero : moveDigit(m) = 0
+      unfold moveDigit
+      simp [notRight]
+    have notOne : 0 ≠ 1 by arith
+    have back : digitMove(0) = m
+      unfold digitMove
+      simp [notOne]
+    rw zero
+    exact ⟨zeroNat, (by arith : 0 < 2), back⟩
+  . have one : moveDigit(m) = 1
+      unfold moveDigit
+      simp [isRight]
+    have back : digitMove(1) = m
+      unfold digitMove
+      simp
+    rw one
+    exact ⟨oneNat, (by arith : 1 < 2), back⟩
+
+theorem digitMove.member (d : Set)
+  shows digitMove(d) ∈ moves
+proof
+  unfold digitMove
+  unfold moves
+  split
+  . simp
+  . simp
+
+-- The code 6q + 2b + d gives back q, b, and d.
+theorem actionCode.parts (q b d : Nat)
+  requires symbol : b < 3
+  requires digit : d < 2
+  shows actionCode(q, b, d) / 6 = q ∧ (actionCode(q, b, d) / 2) % 3 = b ∧
+    actionCode(q, b, d) % 2 = d
+proof
+  have six : 6 ≠ 0 by arith
+  have two : 2 ≠ 0 by arith
+  have three : 3 ≠ 0 by arith
+  unfold actionCode
+  have bySix := quotientNat.unique at 6 * q + 2 * b + d, 6, q, 2 * b + d with six, (by arith : 6 * q + 2 * b + d = 6 * q + (2 * b + d)), (by arith : 2 * b + d < 6)
+  have byTwo := quotientNat.unique at 6 * q + 2 * b + d, 2, 3 * q + b, d with two, (by arith : 6 * q + 2 * b + d = 2 * (3 * q + b) + d), digit
+  have byThree := quotientNat.unique at 3 * q + b, 3, q, b with three, (by arith : 3 * q + b = 3 * q + b), symbol
+  rw [bySix.left, byTwo.left, byThree.right, byTwo.right]
+  exact ⟨rfl, rfl, rfl⟩
+
+theorem decodeAction.member (n c : Nat)
+  shows decodeAction(n, c) ∈ (n + 2) × 3 × moves
+proof
+  have six : 6 ≠ 0 by arith
+  have three : 3 ≠ 0 by arith
+  have clipped := natMin.le_right at c / 6, n + 1 with *
+  have target := membership.of_Less at natMin(c / 6, n + 1), n + 2 with *, (by arith : natMin(c / 6, n + 1) < n + 2)
+  have below := mod.less at c / 2, 3 with three
+  have symbol := symbol.of_less at (c / 2) % 3 with below
+  have move := digitMove.member at c % 2
+  have front := product.pair with target, symbol
+  unfold decodeAction
+  exact product.pair with front, move
+
+theorem listMachine.machine (xs : List(ℕ))
+  shows Machine(listMachine(xs))
+proof
+  have statesNat : length{ℕ}(xs) / 3 ∈ ℕ by typecheck
+  have values : ∀ p ∈ (length{ℕ}(xs) / 3) × 3,
+      decodeAction(length{ℕ}(xs) / 3, listCoefficient{ℕ}(0, xs, 3 * (fst(p):N) + (snd(p):N))) ∈
+        (length{ℕ}(xs) / 3 + 2) × 3 × moves
+    intros p hp
+    have state := fst.member with hp
+    have read := snd.member with hp
+    have stateNat := natural.member at length{ℕ}(xs) / 3 with state
+    have readNat := natural.member at 3 with read
+    have zeroNat : 0 ∈ ℕ by typecheck
+    have entryNat := listCoefficient.closed at ℕ, 0, xs, 3 * (fst(p):N) + (snd(p):N) with zeroNat
+    exact decodeAction.member with *
+  have delta : (p ∈ (length{ℕ}(xs) / 3) × 3 ↦ decodeAction(length{ℕ}(xs) / 3, listCoefficient{ℕ}(0, xs, 3 * (fst(p):N) + (snd(p):N)))) :
+      (length{ℕ}(xs) / 3) × 3 → (length{ℕ}(xs) / 3 + 2) × 3 × moves by typecheck
+  unfold listMachine
+  exact Machine.intro with statesNat, delta
+
+-- Every natural decodes to a machine.
+theorem decodeMachine.machine (e : Set)
+  shows Machine(decodeMachine(e))
+proof
+  obtain ⟨member, property⟩ := decodeList.selected at e with *
+  have list := lists.membership.forward with member
+  unfold decodeMachine
+  exact listMachine.machine with list
+
+-- A transition is the triple of its parts.
+theorem transition.shape (M : Machine) (q a : Set)
+  requires working : q ∈ M.states
+  requires read : a ∈ 3
+  shows M.delta(q, a) = ((nextState(M, q, a), written(M, q, a)), direction(M, q, a))
+proof
+  have machine : Machine(M) by assumption
+  obtain ⟨shape, statesNat, deltaFunction⟩ := machine
+  have pair := product.pair at q, a, M.states, 3 with working, read
+  have value := FunctionBetween.apply_closed with deltaFunction, pair
+  obtain ⟨bound, x, hx, m, hm, outer⟩ := product.membership.forward with value
+  obtain ⟨bound2, r, hr, b, hb, inner⟩ := product.membership.forward with hx
+  unfold nextState
+  unfold written
+  unfold direction
+  rw [outer, inner, fst.pair, fst.pair, snd.pair, snd.pair]
+
+-- Decoding the code of an instruction gives the instruction back.
+theorem decodeAction.instructionCode (M : Machine) (q a : Set)
+  requires working : q ∈ M.states
+  requires read : a ∈ 3
+  shows decodeAction(M.states, instructionCode(M, q, a)) = M.delta(q, a)
+proof
+  obtain ⟨targetNat, targetBound, writes, moves⟩ := transition.parts with working, read
+  obtain ⟨digitNat, digitBelow, back⟩ := moveDigit.digit with moves
+  have writtenNat := natural.member at 3 with writes
+  have writtenBelow := Less.of_membership at written(M, q, a), 3 with writes
+  obtain ⟨targetPart, writtenPart, digitPart⟩ := actionCode.parts at nextState(M, q, a), written(M, q, a), moveDigit(direction(M, q, a)) with writtenBelow, digitBelow
+  have shape := transition.shape with working, read
+  unfold instructionCode
+  unfold decodeAction
+  rw [targetPart, writtenPart, digitPart, back]
+  rw natMin.of_le with targetBound
+  rw shape
+
+-- Indices 3q + a with q < n and a < 3 are exactly those below 3n.
+theorem index.split (n i : Nat)
+  requires inside : i < 3 * n
+  shows i / 3 < n ∧ i % 3 < 3 ∧ i = 3 * (i / 3) + i % 3
+proof
+  have three : 3 ≠ 0 by arith
+  obtain ⟨quotientNat, split, remainder⟩ := quotientNat.division at i, 3 with three
+  have below : i / 3 < n by arith
+  exact ⟨below, remainder, split⟩
+
+theorem index.inside (n q a : Nat)
+  requires working : q < n
+  requires read : a < 3
+  shows 3 * q + a < 3 * n ∧ (3 * q + a) / 3 = q ∧ (3 * q + a) % 3 = a
+proof
+  have three : 3 ≠ 0 by arith
+  have inside : 3 * q + a < 3 * n by arith
+  obtain ⟨quotient, remainder⟩ := quotientNat.unique at 3 * q + a, 3, q, a with three, (by arith : 3 * q + a = 3 * q + a), read
+  exact ⟨inside, quotient, remainder⟩
+
+theorem index.length (n : Nat)
+  shows (3 * n) / 3 = n
+proof
+  have three : 3 ≠ 0 by arith
+  exact (quotientNat.unique at 3 * n, 3, n, 0 with three, (by arith : 3 * n = 3 * n + 0), (by arith : 0 < 3)).left
+
+theorem codeAt.natural (M : Machine) (i : Set)
+  requires index : i ∈ ℕ
+  shows codeAt(M, i) ∈ ℕ
+proof
+  unfold codeAt
+  split
+  . obtain ⟨stateBelow, remainder, split⟩ := index.split at M.states, i with h
+    have working := membership.of_Less at i / 3, M.states with *, stateBelow
+    have read := symbol.of_less at i % 3 with remainder
+    obtain ⟨targetNat, targetBound, writes, moves⟩ := transition.parts at M, i / 3, i % 3 with working, read
+    obtain ⟨digitNat, digitBelow, back⟩ := moveDigit.digit with moves
+    have writtenNat := natural.member at 3 with writes
+    unfold instructionCode
+    typecheck
+  . typecheck
+
+theorem encode.list (M : Machine)
+  shows List(ℕ, encode(M)) ∧ length{ℕ}(encode(M)) = 3 * (M.states:N)
+proof
+  have values : ∀ i ∈ ℕ, codeAt(M, i) ∈ ℕ
+    intros i index
+    exact codeAt.natural with index
+  have function : (i ∈ ℕ ↦ codeAt(M, i)) : ℕ → ℕ by typecheck
+  have range := listRange.closed at 3 * (M.states:N)
+  have list := listMap.closed with range, function
+  have length := listMap.length with range, function
+  rw listRange.length at length
+  unfold encode
+  exact ⟨list, length⟩
+
+-- The entry at 3q + a of the list of M is the code of its instruction for
+-- state q reading a.
+theorem encode.coefficient (M : Machine) (q a : Nat)
+  requires working : q < M.states
+  requires read : a < 3
+  shows listCoefficient{ℕ}(0, encode(M), 3 * q + a) = instructionCode(M, q, a)
+proof
+  obtain ⟨list, length⟩ := encode.list at M with *
+  have values : ∀ i ∈ ℕ, codeAt(M, i) ∈ ℕ
+    intros i index
+    exact codeAt.natural with index
+  have function : (i ∈ ℕ ↦ codeAt(M, i)) : ℕ → ℕ by typecheck
+  obtain ⟨inside, quotient, remainder⟩ := index.inside at M.states, q, a with working, read
+  have insideList : 3 * q + a < length{ℕ}(encode(M))
+    rw length
+    exact inside
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have defaults := listCoefficient.congr_default at ℕ, 0, (i ∈ ℕ ↦ codeAt(M, i))(0), encode(M), 3 * q + a with insideList
+  have range := listRange.closed at 3 * (M.states:N)
+  have mapped := listCoefficient.map at ℕ, ℕ, (i ∈ ℕ ↦ codeAt(M, i)), 0, listRange(3 * (M.states:N)), 3 * q + a with function, zeroNat
+  have entry := listRange.coefficient at 3 * (M.states:N), 3 * q + a with inside
+  rw defaults
+  unfold encode
+  rw [mapped, entry]
+  simp
+  unfold codeAt
+  simp [inside]
+
+theorem listMachine.encode (M : Machine)
+  shows listMachine(encode(M)) = M
+proof
+  have machine : Machine(M) by assumption
+  have deltaFunction := machine.right.right
+  obtain ⟨list, length⟩ := encode.list at M with *
+  have states : length{ℕ}(encode(M)) / 3 = M.states
+    rw length
+    exact index.length at M.states with *
+  have values : ∀ p ∈ M.states × 3,
+      decodeAction(M.states, listCoefficient{ℕ}(0, encode(M), 3 * (fst(p):N) + (snd(p):N))) ∈ (M.states + 2) × 3 × moves
+    intros p hp
+    have state := fst.member with hp
+    have read := snd.member with hp
+    have stateNat := natural.member at M.states with state
+    have readNat := natural.member at 3 with read
+    have zeroNat : 0 ∈ ℕ by typecheck
+    have entryNat := listCoefficient.closed at ℕ, 0, encode(M), 3 * (fst(p):N) + (snd(p):N) with zeroNat
+    exact decodeAction.member with *
+  have decoded : (p ∈ M.states × 3 ↦ decodeAction(M.states, listCoefficient{ℕ}(0, encode(M), 3 * (fst(p):N) + (snd(p):N)))) :
+      M.states × 3 → (M.states + 2) × 3 × moves by typecheck
+  have same : (p ∈ M.states × 3 ↦ decodeAction(M.states, listCoefficient{ℕ}(0, encode(M), 3 * (fst(p):N) + (snd(p):N)))) = M.delta
+    apply FunctionBetween.ext with decoded, deltaFunction
+    intros p hp
+    obtain ⟨bound, q, hq, a, ha, shape⟩ := product.membership.forward with hp
+    have qNat := natural.member at M.states with hq
+    have aNat := natural.member at 3 with ha
+    have working := Less.of_membership at q, M.states with hq
+    have reading := Less.of_membership at a, 3 with ha
+    rw shape
+    simp
+    rw [fst.pair, snd.pair]
+    rw encode.coefficient with working, reading
+    exact decodeAction.instructionCode with hq, ha
+  have eta := Machine.eta with machine.left
+  unfold listMachine
+  rw [states, same]
+  symm
+  exact eta
+
+theorem machineCode.natural (M : Machine)
+  shows machineCode(M) ∈ ℕ
+proof
+  obtain ⟨list, length⟩ := encode.list at M with *
+  unfold machineCode
+  typecheck
+
+-- Decoding the number of a machine gives the machine back.
+theorem decodeMachine.code (M : Machine)
+  shows decodeMachine(machineCode(M)) = M
+proof
+  obtain ⟨list, length⟩ := encode.list at M with *
+  unfold decodeMachine
+  unfold machineCode
+  rw decodeList.code at encode(M)
+  exact listMachine.encode at M with *
