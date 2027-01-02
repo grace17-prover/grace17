@@ -96,6 +96,82 @@ reads, because nothing in scope says what `*` means on a and b, and Grace17
 says so. Finally replace the proof of `socks_and_shoes` with
 `group_simp`, the rewrite set of the group laws, and see whether it closes.
 
+## Sections, and what a module exports
+
+The block above opened with three lines that the rest of the book uses
+again and again:
+
+```g17 fragment
+section Groups
+variable (G : Set)
+hypothesis group : Group(G)
+```
+
+A **section** declares a context once for a family of theorems. Each
+`variable` is a parameter of every theorem in it, and each `hypothesis` is a
+premise of every theorem in it. A hypothesis is a premise, never an axiom:
+nothing is assumed about the universe of sets, and at `end Groups` the
+context closes. What remains is what the section proved, with the context
+put back into each statement. Outside the section, `socks_and_shoes` is a
+theorem about every group:
+
+```g17 fragment
+theorem socks_and_shoes (G : Set) (a b : G)
+  requires group : Group(G)
+  shows (a * b)⁻¹ = b⁻¹ * a⁻¹
+```
+
+You apply it as any theorem, and `with *` finds the group and the
+memberships in your context. `g17 signature socks_and_shoes` prints the
+parameters and premises in the order an `at` list and a `with` list supply
+them: the section's first, then the theorem's own. Every theorem of a section
+takes every hypothesis of the section, used or not, so Cumulus keeps
+weak assumptions in an outer section and stronger ones in a nested section
+inside it, and Grace17 warns about a section hypothesis that a proof never
+uses. A definition inside a section takes the section's variables as its
+leading parameters in the same way.
+
+Sections are how mathematics is written from axioms. The theorems above
+never look inside G. A group is a set, a datatype value holding four sets,
+but the proofs use only the laws of `Group(G)`, so they hold for every
+group however it is built: the integers under addition, the permutations of
+a set, the units modulo p. The encoding is there, and the kernel checks
+everything down to it, but you never have to see it.
+
+A module can hide its own scaffolding in the same spirit. It exports every
+declaration it makes, inside sections included, unless the declaration is
+marked `private`:
+
+```g17 fragment
+private theorem step (…)      -- this module only
+theorem result (…)            -- this module and every importer
+local register simp step      -- a simp rule until the end of the section
+```
+
+A private theorem is checked like any other, and the exported theorems
+that use it keep their proofs, but no importer can name it, and
+`g17 search` does not list it. A `local register` makes a rule available
+to `simp` or `arith` until the end of its section and never exports it.
+So a long argument can keep its lemmas and the rewriting that combines them
+to itself and publish only its results, as the Cantor proof of
+[chapter 10](math-functions.md) keeps its diagonal set private. In the
+other direction, a subject's entry point, such as
+`Grace.Cumulus.Algebra.Group`, imports the modules of its area and
+re-exports their public names, which is how one import brings the whole of
+group theory into scope, and nothing private with it.
+[Modules, namespaces, and sections](modules.md) is the full reference,
+with namespaces, `open`, and `export open`.
+
+<!-- VERIFY: g17 signature socks_and_shoes on this block (parameter and premise
+     order, and whether the binder guards come before `group`); adjust the
+     fragment to match. -->
+
+*Try it.* After `end Groups` in the block above, add a theorem with its own
+`requires group : Group(G)` that proves `(a * b)⁻¹ = b⁻¹ * a⁻¹` in one line
+from `socks_and_shoes`. Then move `hypothesis group` below `cancel_left`,
+as a `requires` line of each theorem instead, and see that nothing else
+changes.
+
 ## Subgroups, cosets, and Lagrange's theorem
 
 `Subgroup(H, G)` says that H is a subset of the carrier of G containing the
