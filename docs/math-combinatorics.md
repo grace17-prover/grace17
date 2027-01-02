@@ -51,7 +51,7 @@ theorem pair.count (x y : Set)
 proof
   have shape : {x, y} = insert(x, {y})
     ext z
-    simp
+    simp [insert.membership]
   have fresh : x ∉ {y}
     intro member
     have equal := singleton.membership.forward with member
@@ -63,7 +63,10 @@ proof
   compute
 ```
 
-After the rewrites the goal is `succ(1) = 2`, and `compute` evaluates it.
+`shape` is extensionality: `ext z` asks for the same members on both
+sides, and `simp [insert.membership]` reads z ∈ insert(x, {y}) as
+z = x ∨ z ∈ {y}. After the rewrites the goal is `succ(1) = 2`, and
+`compute` evaluates it.
 This is `cardinality.pair` in the library.
 
 *Try it.* Delete the `fresh` argument of `cardinality.insert` and read the
