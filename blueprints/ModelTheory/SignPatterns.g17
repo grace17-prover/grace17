@@ -42,6 +42,11 @@ predicate Flat (R lt s q : Set) := ∀ ξ ∈ Ring.carrier(R), evalPoly(R, lt, s
 def rootsOf (R lt s N : Set) : Set :=
   {ξ ∈ Ring.carrier(R) | ∃ q ∈ N, ¬Flat(R, lt, s, q) ∧ evalPoly(R, lt, s, q, ξ) = Ring.zero(R)}
 
+theorem length.below_succ (m : Nat)
+  shows m < succ(m)
+proof
+  omega
+
 section Signs
 variable (R lt : Set)
 hypothesis ordered : OrderedField(R, lt)
@@ -250,3 +255,175 @@ proof
         . cases c12 with c1 | c2
           . simp [a2, b2, c1, zeroSign, positiveSign, negativeSign] at same
           . rw [b2, c2]
+
+-- One real closed field R with an assignment s of the parameters.
+section Single
+variable (R lt s : Set)
+hypothesis closed : RealClosedField(R, lt)
+hypothesis assignment : s ∈ assignments(orderedRingStructure(R, lt))
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+
+theorem sign.setup
+  shows OrderedField(R, lt) ∧ Field(R) ∧ CharacteristicZero(R) ∧ lt ⊆ Ring.carrier(R) × Ring.carrier(R)
+proof
+  have ordered := closed.left
+  have characteristic := OrderedField.characteristic_zero with ordered
+  have relation := StrictLinearOrder.relation with ordered.right.left
+  unfold RelationBetween at relation
+  exact ⟨ordered, ordered.left, characteristic, relation⟩
+
+theorem evalPoly.valueAt (p ξ : Set)
+  shows evalPoly(R, lt, s, p, ξ) = valueAt(R, specialize(R, lt, s, p), ξ)
+proof
+  unfold evalPoly
+  unfold valueAt
+  rfl
+
+-- The specialized coefficient list has the length of p and, for p ≠ [],
+-- the value of its leading coefficient last.
+theorem specialize.shape (cs : List(ringTerms))
+  shows length{Ring.carrier(R)}(specialize(R, lt, s, cs)) = length{ringTerms}(cs) ∧
+    (cs ≠ [] → lastEntry{Ring.carrier(R)}(specialize(R, lt, s, cs)) =
+      value(orderedRingStructure(R, lt), s, lastEntry{ringTerms}(cs)))
+proof
+  obtain ⟨_, field, _, relation⟩ := sign.setup with closed, assignment
+  induction cs
+  | List.nil =>
+    unfold specialize
+    rw [coefficientValues, length, length]
+    refine ⟨rfl, ?_⟩
+    intro nonempty
+    exfalso
+    exact nonempty with rfl
+  | List.cons(c, rest) using ih =>
+    obtain ⟨restSize, restLast⟩ := ih
+    unfold specialize at restSize
+    unfold specialize at restLast
+    unfold specialize
+    rw [coefficientValues, length, length, restSize]
+    refine ⟨rfl, ?_⟩
+    intro nonempty
+    have restList := specialize.list with field, relation, assignment
+    unfold specialize at restList
+    by_cases empty : rest = []
+    . rw empty
+      rw [coefficientValues, lastEntry, lastEntry]
+      simp
+      rw lastEntry
+      simp
+    . have specNonempty : coefficientValues{ringTerms}(orderedRingStructure(R, lt), s, rest) ≠ []
+        intro specEmpty
+        have iff := length.nil_iff with restList
+        have zero := iff.backward with specEmpty
+        rw restSize at zero
+        have restIff := length.nil_iff with h_rest
+        exact empty with (restIff.forward with zero)
+      rw [lastEntry, lastEntry]
+      simp [empty, specNonempty]
+      exact restLast with empty
+
+theorem specialize.poly (x p : Set)
+  requires poly : p ∈ parametricPolys(x)
+  shows List(Ring.carrier(R), specialize(R, lt, s, p)) ∧
+    length{Ring.carrier(R)}(specialize(R, lt, s, p)) = polyLength(p) ∧
+    (p ≠ [] → lastEntry{Ring.carrier(R)}(specialize(R, lt, s, p)) =
+      value(orderedRingStructure(R, lt), s, leadingCoefficient(p)))
+proof
+  obtain ⟨_, field, _, relation⟩ := sign.setup with closed, assignment
+  obtain ⟨size, list, _⟩ := polyLength.value with poly
+  have specList := specialize.list with field, relation, assignment, list
+  obtain ⟨specSize, specLast⟩ := specialize.shape with closed, assignment, list
+  rw ← size at specSize
+  unfold leadingCoefficient
+  exact ⟨specList, specSize, specLast⟩
+
+-- The iterated derivatives of p specialize to the iterated derivatives of
+-- its specialization.
+theorem derivativeIterate.specialize (x p : Set) (j : Nat)
+  requires poly : p ∈ parametricPolys(x)
+  shows derivativeIterate(p, j) ∈ parametricPolys(x) ∧
+    specialize(R, lt, s, derivativeIterate(p, j)) =
+      valueDerivativeIterate(R, specialize(R, lt, s, p), j)
+proof
+  obtain ⟨_, field, _, relation⟩ := sign.setup with closed, assignment
+  induction j
+  | zero =>
+    rw [derivativeIterate, valueDerivativeIterate]
+    exact ⟨poly, rfl⟩
+  | i + 1 using ih =>
+    obtain ⟨inner, same⟩ := ih
+    rw [derivativeIterate, valueDerivativeIterate, ← same]
+    have derivativePoly : derivative(derivativeIterate(p, i)) ∈ parametricPolys(x)
+      by_cases empty : derivativeIterate(p, i) = []
+      . obtain ⟨_, emptyDerivative⟩ := emptyPoly.operations
+        rw [empty, emptyDerivative]
+        exact (emptyPoly.poly at x).left
+      . exact (Grace.Cumulus.Logic.ParametricPolynomials.derivative.length at x, derivativeIterate(p, i) with inner, empty).left
+    refine ⟨derivativePoly, ?_⟩
+    exact specialize.derivative with field, relation, assignment, inner
+
+-- A coefficient list with a nonzero value has finitely many roots.
+theorem list.roots_finite (n : Nat)
+  shows ∀ cs, List(R.carrier, cs) → length{R.carrier}(cs) = n →
+    (∃ ξ ∈ K, valueAt(R, cs, ξ) ≠ K[0]) → Finite({y ∈ R.carrier | valueAt(R, cs, y) = K[0]})
+proof
+  obtain ⟨ordered, field, characteristic, _⟩ := sign.setup with closed, assignment
+  induction n using strong
+  intros cs csList size somewhere
+  obtain ⟨ξ, ξIn, nonzero⟩ := somewhere
+  have nonempty : cs ≠ []
+    intro empty
+    rw [empty, (valueAt.nil at R, ξ with field)] at nonzero
+    exact nonzero with rfl
+  by_cases zeroLead : lastEntry{R.carrier}(cs) = K[0]
+  . have dsList := dropLast.carrier at R.carrier, cs with csList
+    have shorter := dropLast.length_of at R.carrier, cs with nonempty
+    have below : length{R.carrier}(dropLast{R.carrier}(cs)) < n
+      rw ← size
+      rw shorter
+      exact length.below_succ at length{R.carrier}(dropLast{R.carrier}(cs))
+    have dropξ := valueAt.drop_last at R, cs, ξ with field, characteristic, ξIn, zeroLead
+    have inner := ih with length{R.carrier}(dropLast{R.carrier}(cs)), below, dropLast{R.carrier}(cs), dsList,
+      rfl, ⟨ξ, ξIn, (by rw dropξ; exact nonzero)⟩
+    have same : {y ∈ R.carrier | valueAt(R, dropLast{R.carrier}(cs), y) = K[0]} =
+        {y ∈ R.carrier | valueAt(R, cs, y) = K[0]}
+      ext y
+      constructor
+      . intro member
+        simp at member
+        obtain ⟨yIn, root⟩ := member
+        have dropY := valueAt.drop_last at R, cs, y with field, characteristic, yIn, zeroLead
+        rw dropY at root
+        simp [yIn, root]
+      . intro member
+        simp at member
+        obtain ⟨yIn, root⟩ := member
+        have dropY := valueAt.drop_last at R, cs, y with field, characteristic, yIn, zeroLead
+        rw ← dropY at root
+        simp [yIn, root]
+    rwa same at inner
+  . exact valueAt.roots_finite with closed, csList, nonempty, zeroLead
+
+theorem flat.roots_finite (x q : Set)
+  requires poly : q ∈ parametricPolys(x)
+  requires notFlat : ¬Flat(R, lt, s, q)
+  shows Finite({y ∈ R.carrier | evalPoly(R, lt, s, q, y) = K[0]})
+proof
+  obtain ⟨list, _, _⟩ := specialize.poly with closed, assignment, poly
+  have somewhere : ∃ ξ ∈ K, valueAt(R, specialize(R, lt, s, q), ξ) ≠ K[0]
+    by_contra none
+    apply notFlat
+    unfold Flat
+    intros ξ hξ
+    rw evalPoly.valueAt at R, lt, s, q, ξ with closed, assignment
+    by_contra nonzero
+    exact none with ⟨ξ, hξ, nonzero⟩
+  have finite := list.roots_finite at R, lt, s, length{R.carrier}(specialize(R, lt, s, q)) with closed,
+    assignment, specialize(R, lt, s, q), list, rfl, somewhere
+  have same : {y ∈ R.carrier | evalPoly(R, lt, s, q, y) = K[0]} =
+      {y ∈ R.carrier | valueAt(R, specialize(R, lt, s, q), y) = K[0]}
+    ext y
+    simp [(evalPoly.valueAt at R, lt, s, q, y with closed, assignment)]
+  rwa same
+
+end Single
