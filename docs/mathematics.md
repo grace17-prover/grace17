@@ -37,6 +37,8 @@ leaves mathematicians free to study each through its own properties. That
 combination of unity and freedom is beautiful and powerful, and is to me a
 gold standard foundation of classical mathematics.
 
+![The cumulative hierarchy V: V₀ = ∅, each successor stage is the powerset of the stage before it, and a limit stage is the union of all earlier stages](images/cumulative-hierarchy.svg "The cumulative hierarchy. Every set appears at some stage V(α); the stages are indexed by the ordinals.")
+
 This book is written in that one universe, and its chapters show the unity
 at work. There is one universe and one equality, so everything built in one
 chapter stays available to the next. The integers of chapter 4 are the same
