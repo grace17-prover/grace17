@@ -357,7 +357,6 @@ Code blocks and Solutions are never searched.
   - nonstandard | see: nonstandard model of arithmetic
 - module (algebra) | find: module | in: linear | def: linear
 - module (Grace17) | find: `module`; module | in: statements library | max: 2
-- Muchnik, Albert | find: Muchnik | in: fields
 
 ## N
 
@@ -599,7 +598,7 @@ Code blocks and Solutions are never searched.
 - Metamath | find: Metamath | in: introduction
 - midpoint | find: midpoint | in: geometry
 - Mizar | find: Mizar | in: introduction
-- Muchnik's method | find: Muchnik method; Muchnik | in: fields | also: quantifier elimination
+- Muchnik's method (Passmore variant) | find: Muchnik method; Muchnik | in: fields | also: quantifier elimination
 - multiplicity of a root | find: /multiplicit\w*/ | in: fields complex
 - non-Archimedean field | find: non-Archimedean | in: infinitesimals
 - non-degeneracy conditions | find: non-degeneracy | in: geometry
@@ -616,7 +615,7 @@ Code blocks and Solutions are never searched.
 - primitive (complex analysis) | find: primitive | in: complex
 - product of simplices | find: product of simplices; simplex product | in: games
 - programs as sets | find: Programs as sets; program | in: computation
-- quantifier elimination | find: quantifier elimination | in: fields | also: Muchnik's method
+- quantifier elimination | find: quantifier elimination | in: fields | also: Muchnik's method (Passmore variant)
 - quasi-strategy | find: /quasi-strateg\w*/ | in: games
 - rational roots test | find: Rational roots | in: geometry
 - reciprocals tend to zero | find: The reciprocals tend to zero | in: limits
