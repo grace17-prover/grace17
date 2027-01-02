@@ -216,6 +216,9 @@ test("Help examples receive safe Grace17 syntax highlighting", () => {
   // A bare R, N, or Q is a variable unless it annotates a binder.
   assert.doesNotMatch(highlightGrace17("theorem t (A R C b : Set)\n  requires side : b ⊆ R"), /g17-type\">R/);
   assert.match(highlightGrace17("theorem t (x : R)\n  shows (0:R) = realZero"), /g17-type\">R/);
+  // A tactic name is a tactic only where a step starts, not as a fact's name.
+  const named = highlightGrace17("proof\n  have ring := CommRing.to_ring with c\n  exact foo with ring, system\n  have e : a = b by ring");
+  assert.equal(named.match(/g17-tactic\">ring/g)?.length, 1);
 });
 
 test("every built-in tactic spelling has semantic hover help", () => {

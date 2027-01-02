@@ -432,7 +432,13 @@ export function highlightGrace17(source) {
     else if (/^[A-Za-z_]/.test(value) && /^\s*(?:module|import)\s/.test(source.slice(source.lastIndexOf("\n", match.index - 1) + 1, match.index))) kind = "name";
     else if (connectiveWords.has(value)) kind = "connective";
     else if (declarationWords.has(value)) kind = "keyword";
-    else if (tacticWords.has(value.replace(/\?$/, ""))) kind = "tactic";
+    // A tactic word is a tactic only where a tactic step starts: first on its
+    // line (after a bullet), or after `by`, `;`, `<;>`, `=>`, a `first`
+    // alternative, or a combinator. Elsewhere it is a name, such as a fact
+    // called ring in `with ring, system`, or the head of ring.foo.
+    else if (tacticWords.has(value.replace(/\?$/, "")) && source[match.index + value.length] !== "."
+      && /(?:^|\n)\s*(?:[.·]\s*)?$|(?:\bby|;|=>|\||\btry|\brepeat|\ball_goals|\bany_goals|\bfirst|\bfocus|\bthen|\belse)\s*$/u
+        .test(source.slice(source.lastIndexOf("\n", match.index - 1) + 1, match.index))) kind = "tactic";
     // The one-letter carriers R, N, and Q are types only as annotations,
     // after a colon; elsewhere a bare R is a variable (`(A R C b : Set)`).
     else if (typeWords.has(value) && (value.length > 1 || /:\s*$/.test(source.slice(source.lastIndexOf("\n", match.index - 1) + 1, match.index)))) kind = "type";
