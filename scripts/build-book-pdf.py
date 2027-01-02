@@ -142,7 +142,7 @@ PAPER = {'#f2ecdd': '#23201c', '#8a9bbd': '#56657f', '#8ea3c4': '#5a6a86', '#7d8
          '#55b39e': '#2f8a76', '#65aef2': '#2b6cb8'}
 
 def flatten_images(h):
-    """The printed copy's figures: recoloured for paper, then drawn at about
+    """The book's figures: recoloured for paper, then drawn at about
     375 dpi on white, so the PDF has no transparency for the printer to flatten."""
     from PIL import Image
     out = ROOT / 'build/book/figures'
@@ -160,10 +160,10 @@ def flatten_images(h):
         return f'src="{png}"'
     return re.sub(r'src="([^"]+\.svg)"', one, h)
 
-if args.printed:
-    if shutil.which('rsvg-convert') is None:
-        sys.exit('build-book-pdf: the printed copy needs rsvg-convert (librsvg) to flatten its figures')
-    body = [flatten_images(b) for b in body]
+# both editions print the same figures, drawn for paper
+if shutil.which('rsvg-convert') is None:
+    sys.exit('build-book-pdf: the book needs rsvg-convert (librsvg) to draw its figures for paper')
+body = [flatten_images(b) for b in body]
 toc.append(('', 'Index'))
 def contents(pages):
     # the same boxes in both printings, so the numbers move nothing
@@ -259,16 +259,13 @@ section.book-index h1 { margin-bottom: .8em; }
 .ix-cols b { font-weight: 700; }
 figure.code { margin: .6em 0 .9em; }
 figure.illustration { margin: 1em 0; text-align: center; break-inside: avoid; }
-/* The web figures are drawn for a dark page; until the figure generator
-   renders a paper palette, invert them for the page. */
-figure.illustration img { max-width: 100%; max-height: 3.4in; filter: invert(1) hue-rotate(180deg) saturate(1.3); }
+/* The figures are redrawn for paper by flatten_images. */
+figure.illustration img { max-width: 100%; max-height: 3.4in; }
 figcaption { font-size: 9pt; font-style: italic; color: #444; margin-top: .4em; text-align: center; }
 table { border-collapse: collapse; font-size: 9.5pt; margin: .8em auto; }
 td, th { border-bottom: .5px solid #999; padding: .25em .6em; }
 ul, ol { padding-left: 1.4em; } li { margin-bottom: .2em; }
 '''
-if args.printed:   # the figures are redrawn for paper by flatten_images
-    css = css.replace('filter: invert(1) hue-rotate(180deg) saturate(1.3);', '')
 
 title = '''<div class="title"><h1>Mathematics in Grace17</h1>
 <div class="sub">Proving Beautiful Theorems in a Universe of Sets</div>
