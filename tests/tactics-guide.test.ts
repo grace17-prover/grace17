@@ -219,6 +219,13 @@ test("Help examples receive safe Grace17 syntax highlighting", () => {
   // A tactic name is a tactic only where a step starts, not as a fact's name.
   const named = highlightGrace17("proof\n  have ring := CommRing.to_ring with c\n  exact foo with ring, system\n  have e : a = b by ring");
   assert.equal(named.match(/g17-tactic\">ring/g)?.length, 1);
+  // A name with a Greek letter is one word, and `self` is a keyword only as
+  // a datatype field's type.
+  const greek = highlightGrace17("proof\n  have ωOrdinal := Ordinal.omega\n  have self := next.contains at ω\n  exact foo with self\ndatatype T\n  | cons(tail : self)\ntheorem t (A : Set)\n  shows 𝒫(A) = A");
+  assert.match(greek, /have<\/span> ωOrdinal /);
+  assert.equal(greek.match(/g17-type">Ordinal/g)?.length, 1);
+  assert.equal(greek.match(/g17-keyword">self/g)?.length, 1);
+  assert.match(greek, /g17-operator">𝒫/);
 });
 
 test("every built-in tactic spelling has semantic hover help", () => {
