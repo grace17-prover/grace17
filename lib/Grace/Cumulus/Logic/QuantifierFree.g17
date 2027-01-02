@@ -1,0 +1,491 @@
+-- Quantifier-free formulas assembled from finitely many atoms: the type of
+-- an assignment over a finite set A of atoms, and for any set G of types
+-- one quantifier-free formula true exactly where the type is in G. With
+-- the variables outside V read as 0, the atoms keep their variables in V.
+-- This is the last step of quantifier elimination by the Muchnik method,
+-- shared by its two instances, ACF₀ and the real closed fields.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Logic.QuantifierFree
+import ParametricPolynomials
+import Cardinal.FiniteSubsets
+
+-- The quantifier-free sentences 0 = 0 and its negation.
+def trueF : Set := equalsF(zeroT, zeroT)
+def falseF : Set := Formula.neg(trueF)
+
+-- The atoms of A that hold under s.
+def typeOf (M s A : Set) : Set := {α ∈ A | M ⊨ α[s]}
+
+-- α if it is in P, else its negation; the conjunction of these over a
+-- list of atoms; and the disjunction of those over a list of types.
+def literal (P α : Set) : Set := if α ∈ P then α else Formula.neg(α)
+
+def typeFormula {A : Set} (P : Set) (As : List(A)) → Set
+  | P, [] => trueF
+  | P, α :: rest => Formula.conj(literal(P, α), typeFormula(P, rest))
+
+def typesFormula {A : Set} (C As : Set) (Ps : List(A)) → Set
+  | C, As, [] => falseF
+  | C, As, P :: rest => disj(typeFormula{C}(P, As), typesFormula(C, As, rest))
+
+-- The variables outside V read as 0: in a term, and in an assignment.
+def termZero (V : Set) (t : Term) → Set
+  | V, Term.var(i) => if i ∈ V then Term.var(i) else zeroT
+  | V, Term.app(f, args) => Term.app(f, termZero(V, args))
+  | V, Term.nil => Term.nil
+  | V, Term.cons(h, rest) => Term.cons(termZero(V, h), termZero(V, rest))
+
+def zeroOutside (M s V : Set) : Set := (i ∈ ℕ ↦ if i ∈ V then s(i) else value(M, s, zeroT))
+
+-- Admissible atoms: quantifier-free formulas of L with variables in V.
+predicate Atoms (L V C : Set) :=
+  ∀ α ∈ C, α ∈ formulas(L) ∧ quantifierCount(α) = 0 ∧ freeVars(α) ⊆ V
+
+theorem trueF.facts (L V : Set)
+  requires zeroTerm : zeroT ∈ terms(L)
+  shows trueF ∈ formulas(L) ∧ quantifierCount(trueF) = 0 ∧ freeVars(trueF) ⊆ V ∧
+    falseF ∈ formulas(L) ∧ quantifierCount(falseF) = 0 ∧ freeVars(falseF) ⊆ V
+proof
+  obtain ⟨zeroVars, _⟩ := termVars.builders at zeroT, zeroT
+  have formula : trueF ∈ formulas(L)
+    unfold trueF
+    unfold equalsF
+    exact formulas.eq with zeroTerm, zeroTerm
+  have count : quantifierCount(trueF) = 0
+    unfold trueF
+    unfold equalsF
+    rw quantifierCount
+  have vars : freeVars(trueF) ⊆ V
+    unfold trueF
+    unfold equalsF
+    rw [freeVars, zeroVars]
+    intros i hi
+    simp at hi
+  have negFormula : falseF ∈ formulas(L)
+    unfold falseF
+    exact formulas.neg_iff.backward with formula
+  have negCount : quantifierCount(falseF) = 0
+    unfold falseF
+    rwa quantifierCount
+  have negVars : freeVars(falseF) ⊆ V
+    unfold falseF
+    rwa freeVars
+  exact ⟨formula, count, vars, negFormula, negCount, negVars⟩
+
+theorem trueF.satisfies (M s : Set)
+  requires assignment : s ∈ assignments(M)
+  shows M ⊨ trueF[s] ∧ ¬(M ⊨ falseF[s])
+proof
+  have holds : M ⊨ trueF[s]
+    unfold trueF
+    unfold equalsF
+    exact (Satisfies.eq_iff at M, zeroT, zeroT, s with assignment).backward with rfl
+  refine ⟨holds, ?_⟩
+  unfold falseF
+  intro denied
+  have not := (Satisfies.neg_iff at M, trueF, s with assignment).forward with denied
+  exact not with holds
+
+theorem literal.facts (L V C P α : Set)
+  requires atoms : Atoms(L, V, C)
+  requires atom : α ∈ C
+  shows literal(P, α) ∈ formulas(L) ∧ quantifierCount(literal(P, α)) = 0 ∧
+    freeVars(literal(P, α)) ⊆ V
+proof
+  obtain ⟨formula, count, vars⟩ := atoms with α, atom
+  unfold literal
+  by_cases inside : α ∈ P
+  . simp [inside]
+  . simp [inside]
+    refine ⟨(formulas.neg_iff.backward with formula), ?_, ?_⟩
+    . rwa quantifierCount
+    . rw freeVars
+      exact vars
+
+theorem literal.satisfies (M s P α : Set)
+  requires assignment : s ∈ assignments(M)
+  shows M ⊨ literal(P, α)[s] ↔ (α ∈ P ↔ M ⊨ α[s])
+proof
+  unfold literal
+  have negation := Satisfies.neg_iff at M, α, s with assignment
+  by_cases inside : α ∈ P
+  . simp [inside]
+  . simp [inside, negation]
+
+theorem typeFormula.facts (L V C P : Set) (As : List(C))
+  requires zeroTerm : zeroT ∈ terms(L)
+  requires atoms : Atoms(L, V, C)
+  shows typeFormula{C}(P, As) ∈ formulas(L) ∧ quantifierCount(typeFormula{C}(P, As)) = 0 ∧
+    freeVars(typeFormula{C}(P, As)) ⊆ V
+proof
+  obtain ⟨trueFormula, trueCount, trueVars, _⟩ := trueF.facts at L, V with zeroTerm
+  induction As
+  | List.nil =>
+    rw typeFormula
+    exact ⟨trueFormula, trueCount, trueVars⟩
+  | List.cons(α, rest) using ih =>
+    obtain ⟨restFormula, restCount, restVars⟩ := ih
+    obtain ⟨formula, count, vars⟩ := literal.facts at L, V, C, P, α with atoms, h_α
+    rw typeFormula
+    refine ⟨(formulas.conj_iff.backward with ⟨formula, restFormula⟩), ?_, ?_⟩
+    . rw [quantifierCount, count, restCount]
+      arith
+    . rw freeVars
+      intros i hi
+      simp at hi
+      cases hi with left | right
+      . exact vars with i, left
+      . exact restVars with i, right
+
+theorem typeFormula.satisfies (M s C P : Set) (As : List(C))
+  requires assignment : s ∈ assignments(M)
+  shows M ⊨ typeFormula{C}(P, As)[s] ↔
+    (∀ α ∈ listSupport{C}(As), (α ∈ P ↔ M ⊨ α[s]))
+proof
+  obtain ⟨holds, _⟩ := trueF.satisfies with assignment
+  induction As
+  | List.nil =>
+    rw [typeFormula, listSupport]
+    constructor
+    . intros _ α hα
+      simp at hα
+    . intro _
+      exact holds
+  | List.cons(α, rest) using ih =>
+    rw [typeFormula, listSupport, Satisfies.conj_iff, ih,
+      (literal.satisfies at M, s, P, α with assignment)]
+    constructor
+    . intros both β hβ
+      obtain ⟨first, others⟩ := both
+      simp at hβ
+      cases hβ with same | later
+      . rw same
+        exact first
+      . exact others with β, later
+    . intro every
+      have self : α ∈ insert(α, listSupport{C}(rest)) := insert.self
+      refine ⟨(every with α, self), ?_⟩
+      intros β hβ
+      have member : β ∈ insert(α, listSupport{C}(rest)) := insert.contains with hβ
+      exact every with β, member
+
+theorem typesFormula.facts (L V C B As : Set) (Ps : List(B))
+  requires zeroTerm : zeroT ∈ terms(L)
+  requires atoms : Atoms(L, V, C)
+  requires list : List(C, As)
+  shows typesFormula{B}(C, As, Ps) ∈ formulas(L) ∧ quantifierCount(typesFormula{B}(C, As, Ps)) = 0 ∧
+    freeVars(typesFormula{B}(C, As, Ps)) ⊆ V
+proof
+  obtain ⟨_, _, _, falseFormula, falseCount, falseVars⟩ := trueF.facts at L, V with zeroTerm
+  induction Ps
+  | List.nil =>
+    rw typesFormula
+    exact ⟨falseFormula, falseCount, falseVars⟩
+  | List.cons(P, rest) using ih =>
+    obtain ⟨restFormula, restCount, restVars⟩ := ih
+    obtain ⟨formula, count, vars⟩ := typeFormula.facts at L, V, C, P, As with zeroTerm, atoms
+    rw typesFormula
+    unfold disj
+    have negLeft := formulas.neg_iff.backward with formula
+    have negRight := formulas.neg_iff.backward with restFormula
+    have inner := formulas.conj_iff.backward with ⟨negLeft, negRight⟩
+    refine ⟨(formulas.neg_iff.backward with inner), ?_, ?_⟩
+    . rw [quantifierCount, quantifierCount, quantifierCount, quantifierCount, count, restCount]
+      arith
+    . rw [freeVars, freeVars, freeVars, freeVars]
+      intros i hi
+      simp at hi
+      cases hi with left | right
+      . exact vars with i, left
+      . exact restVars with i, right
+
+theorem typesFormula.satisfies (M s C B As : Set) (Ps : List(B))
+  requires assignment : s ∈ assignments(M)
+  requires list : List(C, As)
+  shows M ⊨ typesFormula{B}(C, As, Ps)[s] ↔
+    (∃ P ∈ listSupport{B}(Ps), ∀ α ∈ listSupport{C}(As), (α ∈ P ↔ M ⊨ α[s]))
+proof
+  obtain ⟨_, notFalse⟩ := trueF.satisfies with assignment
+  induction Ps
+  | List.nil =>
+    rw [typesFormula, listSupport]
+    constructor
+    . intro holds
+      exfalso
+      exact notFalse with holds
+    . intro some
+      obtain ⟨P, hP, _⟩ := some
+      simp at hP
+  | List.cons(P, rest) using ih =>
+    rw [typesFormula, listSupport, (Satisfies.disj_iff with assignment), ih,
+      (typeFormula.satisfies at M, s, C, P, As with assignment)]
+    constructor
+    . intro either
+      cases either with first | later
+      . have self : P ∈ insert(P, listSupport{B}(rest)) := insert.self
+        exact ⟨P, self, first⟩
+      . obtain ⟨Q, hQ, every⟩ := later
+        have member : Q ∈ insert(P, listSupport{B}(rest)) := insert.contains with hQ
+        exact ⟨Q, member, every⟩
+    . intro some
+      obtain ⟨Q, hQ, every⟩ := some
+      simp at hQ
+      cases hQ with same | later
+      . left
+        rw ← same
+        exact every
+      . right
+        exact ⟨Q, later, every⟩
+
+-- For any set G of types over a finite set of atoms, one quantifier-free
+-- formula holds exactly where the type is in G.
+theorem types.formula (L V A G : Set)
+  requires zeroTerm : zeroT ∈ terms(L)
+  requires finite : Finite(A)
+  requires atoms : Atoms(L, V, A)
+  requires types : G ⊆ 𝒫(A)
+  shows ∃ ψ ∈ formulas(L), quantifierCount(ψ) = 0 ∧ freeVars(ψ) ⊆ V ∧
+    (∀ M, ∀ s ∈ assignments(M), M ⊨ ψ[s] ↔ typeOf(M, s, A) ∈ G)
+proof
+  have finiteTypes := Finite.subset with (Finite.powerset with finite), types
+  obtain ⟨As, listA, coverA⟩ := Finite.list_cover with finite
+  obtain ⟨Ps, listG, coverG⟩ := Finite.list_cover with finiteTypes
+  have sameA : listSupport{A}(As) = A
+    ext α
+    constructor
+    . intro hα
+      exact (listSupport.subset at A, As) with α, hα
+    . intro hα
+      exact coverA with α, hα
+  have sameG : listSupport{G}(Ps) = G
+    ext P
+    constructor
+    . intro hP
+      exact (listSupport.subset at G, Ps) with P, hP
+    . intro hP
+      exact coverG with P, hP
+  obtain ⟨formula, count, vars⟩ := typesFormula.facts at L, V, A, G, As, Ps with zeroTerm, atoms, listA
+  refine ⟨typesFormula{G}(A, As, Ps), formula, count, vars, ?_⟩
+  intros M s assignment
+  rw [(typesFormula.satisfies at M, s, A, G, As, Ps with assignment, listA), sameA, sameG]
+  constructor
+  . intro some
+    obtain ⟨P, hP, every⟩ := some
+    have subset : P ⊆ A := (powerset.membership.forward with (types with P, hP))
+    have same : typeOf(M, s, A) = P
+      ext α
+      constructor
+      . intro hα
+        simp [typeOf] at hα
+        exact (every with α, hα.left).backward with hα.right
+      . intro hα
+        have inA := subset with α, hα
+        have holds := (every with α, inA).forward with hα
+        simp [typeOf, inA, holds]
+    rwa same
+  . intro member
+    refine ⟨typeOf(M, s, A), member, ?_⟩
+    intros α hα
+    constructor
+    . intro inside
+      simp [typeOf] at inside
+      exact inside.right
+    . intro holds
+      simp [typeOf, hα, holds]
+
+-- Reading the variables outside V as 0.
+theorem termZero.vars (V : Set) (t : Term)
+  shows termVars(termZero(V, t)) ⊆ V
+proof
+  obtain ⟨zeroVars, _⟩ := termVars.builders at zeroT, zeroT
+  induction t
+  | Term.var(i) =>
+    rw termZero
+    by_cases inside : i ∈ V
+    . simp [inside]
+      rw termVars
+      intros j hj
+      simp at hj
+      rwa hj
+    . simp [inside]
+      rw zeroVars
+      intros j hj
+      simp at hj
+  | Term.app(f, args) using ih =>
+    rw [termZero, termVars]
+    exact ih
+  | Term.nil =>
+    rw [termZero, termVars]
+    intros j hj
+    simp at hj
+  | Term.cons(h, rest) using ihHead, ihRest =>
+    rw [termZero, termVars]
+    intros j hj
+    simp at hj
+    cases hj with left | right
+    . exact ihHead with j, left
+    . exact ihRest with j, right
+
+theorem termZero.value (M s V : Set) (t : Term)
+  shows termVars(t) ⊆ ℕ → value(M, s, termZero(V, t)) = value(M, zeroOutside(M, s, V), t)
+proof
+  induction t
+  | Term.var(i) =>
+    intro naturals
+    rw termVars at naturals
+    have iNat : i ∈ ℕ := naturals with i, (singleton.self at i)
+    rw [termZero, value]
+    unfold zeroOutside
+    by_cases inside : i ∈ V
+    . simp [inside, iNat]
+      rw value
+    . simp [inside, iNat]
+  | Term.app(f, args) using ih =>
+    intro naturals
+    rw termVars at naturals
+    rw [termZero, value, value, (ih with naturals)]
+  | Term.nil =>
+    intro naturals
+    rw [termZero, value, value]
+  | Term.cons(h, rest) using ihHead, ihRest =>
+    intro naturals
+    rw termVars at naturals
+    have headNat : termVars(h) ⊆ ℕ
+      intros j hj
+      exact naturals with j, (union2.left at j, termVars(h), termVars(rest) with hj)
+    have restNat : termVars(rest) ⊆ ℕ
+      intros j hj
+      exact naturals with j, (union2.right at j, termVars(h), termVars(rest) with hj)
+    rw [termZero, value, value, (ihHead with headNat), (ihRest with restNat)]
+
+theorem termZero.term (V : Set)
+  shows ∀ t ∈ ringTerms, termZero(V, t) ∈ ringTerms
+proof
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have variable := terms.var at orderedRingSignature, 0 with zeroNat
+  obtain ⟨zeroTerm, oneTerm, _⟩ := terms.builders with variable, variable
+  have vars : ∀ i ∈ ℕ, Term.var(i) ∈ {t ∈ ringTerms | termZero(V, t) ∈ ringTerms}
+    intros i hi
+    have term : Term.var(i) ∈ ringTerms
+      unfold ringTerms
+      exact terms.var with hi
+    have zeroed : termZero(V, Term.var(i)) ∈ ringTerms
+      rw termZero
+      by_cases inside : i ∈ V
+      . simp [inside]
+      . simp [inside]
+        unfold ringTerms
+        exact zeroTerm
+    simp [term, zeroed]
+  have zeroIn : zeroT ∈ {t ∈ ringTerms | termZero(V, t) ∈ ringTerms}
+    have term : zeroT ∈ ringTerms
+      unfold ringTerms
+      exact zeroTerm
+    have zeroed : termZero(V, zeroT) = zeroT
+      unfold zeroT
+      rw [termZero, termZero]
+    simp [term, zeroed]
+  have oneIn : oneT ∈ {t ∈ ringTerms | termZero(V, t) ∈ ringTerms}
+    have term : oneT ∈ ringTerms
+      unfold ringTerms
+      exact oneTerm
+    have zeroed : termZero(V, oneT) = oneT
+      unfold oneT
+      rw [termZero, termZero]
+    simp [term, zeroed]
+  have addIn : ∀ a ∈ {t ∈ ringTerms | termZero(V, t) ∈ ringTerms},
+      ∀ b ∈ {t ∈ ringTerms | termZero(V, t) ∈ ringTerms}, a ∈ ringTerms → b ∈ ringTerms →
+      addT(a, b) ∈ {t ∈ ringTerms | termZero(V, t) ∈ ringTerms}
+    intros a ha b hb aTerm bTerm
+    simp at ha
+    simp at hb
+    have aT : a ∈ terms(orderedRingSignature)
+      unfold ringTerms at aTerm
+      exact aTerm
+    have bT : b ∈ terms(orderedRingSignature)
+      unfold ringTerms at bTerm
+      exact bTerm
+    have aZ : termZero(V, a) ∈ terms(orderedRingSignature)
+      have inner := ha.right
+      unfold ringTerms at inner
+      exact inner
+    have bZ : termZero(V, b) ∈ terms(orderedRingSignature)
+      have inner := hb.right
+      unfold ringTerms at inner
+      exact inner
+    obtain ⟨_, _, sum, _⟩ := terms.builders with aT, bT
+    obtain ⟨_, _, sumZ, _⟩ := terms.builders with aZ, bZ
+    have zeroed : termZero(V, addT(a, b)) = addT(termZero(V, a), termZero(V, b))
+      unfold addT
+      rw [termZero, termZero, termZero, termZero]
+    simp [ringTerms, sum, zeroed, sumZ]
+  have mulIn : ∀ a ∈ {t ∈ ringTerms | termZero(V, t) ∈ ringTerms},
+      ∀ b ∈ {t ∈ ringTerms | termZero(V, t) ∈ ringTerms}, a ∈ ringTerms → b ∈ ringTerms →
+      mulT(a, b) ∈ {t ∈ ringTerms | termZero(V, t) ∈ ringTerms}
+    intros a ha b hb aTerm bTerm
+    simp at ha
+    simp at hb
+    have aT : a ∈ terms(orderedRingSignature)
+      unfold ringTerms at aTerm
+      exact aTerm
+    have bT : b ∈ terms(orderedRingSignature)
+      unfold ringTerms at bTerm
+      exact bTerm
+    have aZ : termZero(V, a) ∈ terms(orderedRingSignature)
+      have inner := ha.right
+      unfold ringTerms at inner
+      exact inner
+    have bZ : termZero(V, b) ∈ terms(orderedRingSignature)
+      have inner := hb.right
+      unfold ringTerms at inner
+      exact inner
+    obtain ⟨_, _, _, product, _⟩ := terms.builders with aT, bT
+    obtain ⟨_, _, _, productZ, _⟩ := terms.builders with aZ, bZ
+    have zeroed : termZero(V, mulT(a, b)) = mulT(termZero(V, a), termZero(V, b))
+      unfold mulT
+      rw [termZero, termZero, termZero, termZero]
+    simp [ringTerms, product, zeroed, productZ]
+  have negIn : ∀ a ∈ {t ∈ ringTerms | termZero(V, t) ∈ ringTerms}, a ∈ ringTerms →
+      negT(a) ∈ {t ∈ ringTerms | termZero(V, t) ∈ ringTerms}
+    intros a ha aTerm
+    simp at ha
+    have aT : a ∈ terms(orderedRingSignature)
+      unfold ringTerms at aTerm
+      exact aTerm
+    have aZ : termZero(V, a) ∈ terms(orderedRingSignature)
+      have inner := ha.right
+      unfold ringTerms at inner
+      exact inner
+    obtain ⟨_, _, _, _, negation⟩ := terms.builders with aT, aT
+    obtain ⟨_, _, _, _, negationZ⟩ := terms.builders with aZ, aZ
+    have zeroed : termZero(V, negT(a)) = negT(termZero(V, a))
+      unfold negT
+      rw [termZero, termZero, termZero]
+    simp [ringTerms, negation, zeroed, negationZ]
+  have all := ringTerms.induction with vars, zeroIn, oneIn, addIn, mulIn, negIn
+  intros t ht
+  have member := all with t, ht
+  simp at member
+  exact member.right
+
+theorem zeroOutside.assignment (L M s V : Set)
+  requires structure : Structure(M, L)
+  requires zeroTerm : zeroT ∈ terms(L)
+  requires assignment : s ∈ assignments(M)
+  requires naturals : V ⊆ ℕ
+  shows zeroOutside(M, s, V) ∈ assignments(M) ∧ (∀ i ∈ V, zeroOutside(M, s, V)(i) = s(i))
+proof
+  have zeroIn := value.mem with structure, assignment, zeroTerm
+  have function := assignments.mem_iff.forward with assignment
+  have typed : zeroOutside(M, s, V) : ℕ → Structure.universe(M)
+    unfold zeroOutside
+    typecheck
+  refine ⟨(assignments.mem_iff.backward with typed), ?_⟩
+  intros i hi
+  have iNat := naturals with i, hi
+  unfold zeroOutside
+  simp [iNat, hi]
