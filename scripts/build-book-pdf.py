@@ -169,7 +169,7 @@ def contents(pages):
     # the same boxes in both printings, so the numbers move nothing
     return '<section class="contents"><h1 class="toc">Contents</h1><ol>' + ''.join(
         f'<li><span class="lab">{html.escape(l if not l.startswith("Chapter") else l.split()[1])}</span><span class="t">{html.escape(t)}</span>'
-        f'<span class="dots"></span><span class="pg">{pages[i] if pages else ""}</span></li>' for i, (l, t) in enumerate(toc)) + '</ol><p class="online">Every example in this book is online at grace17.org/book, where each one opens in the Workbench, the browser proof assistant: the <em>Try it</em> prompts are meant to be done there.</p></section>'
+        f'<span class="dots"></span><span class="pg">{pages[i] if pages else ""}</span></li>' for i, (l, t) in enumerate(toc)) + '</ol><p class="online">Every example in this book is online at grace17.org/book, and each opens in the Grace17 Workbench, a version of the system that runs in your browser without any installation. The <em>Try it</em> prompts are meant to be done there.</p></section>'
 body.insert(1, '{{contents}}')
 body = ''.join(body)
 # each index mark: a token to find in the first printing, and the target of the Index's links
