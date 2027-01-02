@@ -10,8 +10,336 @@
 -- Authors: Grant Passmore
 
 module ModelTheory.RealClosedPolynomials
-import RealClosed
+import Laplace
 import Grace.Cumulus.Logic.ParametricPolynomials
+import Grace.Cumulus.Algebra.Polynomial.RootCount
+import Grace.Cumulus.Algebra.Polynomial.FactorTheorem
+import Grace.Cumulus.Algebra.Polynomial.HornerHom
+
+-- The monic polynomial with lower coefficients hs, at x.
+def monicAt (R hs x : Set) : Set :=
+  hornerAt{Ring.carrier(R)}(Ring.add(R), Ring.mul(R), Ring.one(R), x, hs)
+
+section Signs
+variable (R lt : Set)
+hypothesis ordered : OrderedField(R, lt)
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+
+theorem OrderedField.negative_iff (x : Set)
+  requires xIn : x ∈ K
+  shows relates(lt, x, K[0]) ↔ relates(lt, K[0], K[-x])
+proof
+  have zeroIn : K[0] ∈ K by typecheck
+  have iff := OrderedField.less_iff with ordered, xIn, zeroIn
+  have same : K[0 - x] = K[-x] by ring
+  rwa same at iff
+
+-- The signs of a product.
+theorem OrderedField.product_positive (a b : Set)
+  requires aIn : a ∈ K
+  requires bIn : b ∈ K
+  requires positive : relates(lt, K[0], K[a * b])
+  shows (relates(lt, K[0], a) ∧ relates(lt, K[0], b)) ∨
+    (relates(lt, K[0], K[-a]) ∧ relates(lt, K[0], K[-b]))
+proof
+  have zeroIn : K[0] ∈ K by typecheck
+  have irreflexive := OrderedField.irreflexive with ordered, zeroIn
+  have productIn : K[a * b] ∈ K by typecheck
+  cases (OrderedField.trichotomy with ordered, aIn) with aZero | aSigned
+  . exfalso
+    have zero : K[a * b] = K[0]
+      rw aZero
+      ring
+    rw zero at positive
+    exact irreflexive with positive
+  . cases (OrderedField.trichotomy with ordered, bIn) with bZero | bSigned
+    . exfalso
+      have zero : K[a * b] = K[0]
+        rw bZero
+        ring
+      rw zero at positive
+      exact irreflexive with positive
+    . cases aSigned with aPos | aNeg
+      . cases bSigned with bPos | bNeg
+        . left
+          exact ⟨aPos, bPos⟩
+        . exfalso
+          have negIn : K[-b] ∈ K by typecheck
+          have other := OrderedField.positive_mul with ordered, aIn, negIn, aPos, bNeg
+          have same : K[a * -b] = K[-(a * b)] by ring
+          rw same at other
+          exact OrderedField.not_both with ordered, productIn, positive, other
+      . cases bSigned with bPos | bNeg
+        . exfalso
+          have negIn : K[-a] ∈ K by typecheck
+          have other := OrderedField.positive_mul with ordered, negIn, bIn, aNeg, bPos
+          have same : K[-a * b] = K[-(a * b)] by ring
+          rw same at other
+          exact OrderedField.not_both with ordered, productIn, positive, other
+        . right
+          exact ⟨aNeg, bNeg⟩
+
+theorem OrderedField.product_negative (a b : Set)
+  requires aIn : a ∈ K
+  requires bIn : b ∈ K
+  requires negative : relates(lt, K[0], K[-(a * b)])
+  shows (relates(lt, K[0], a) ∧ relates(lt, K[0], K[-b])) ∨
+    (relates(lt, K[0], K[-a]) ∧ relates(lt, K[0], b))
+proof
+  have negIn : K[-b] ∈ K by typecheck
+  have same : K[-(a * b)] = K[a * -b] by ring
+  rw same at negative
+  cases (OrderedField.product_positive with ordered, aIn, negIn, negative) with first | second
+  . left
+    exact first
+  . right
+    have back : K[- -b] = b by ring
+    obtain ⟨aNeg, bPos⟩ := second
+    rw back at bPos
+    exact ⟨aNeg, bPos⟩
+
+-- A positive factor keeps the sign of the other.
+theorem OrderedField.positive_factor (a b : Set)
+  requires aIn : a ∈ K
+  requires bIn : b ∈ K
+  requires factor : relates(lt, K[0], a)
+  requires product : relates(lt, K[0], K[a * b])
+  shows relates(lt, K[0], b)
+proof
+  cases (OrderedField.product_positive with ordered, aIn, bIn, product) with both | neither
+  . exact both.right
+  . exfalso
+    exact OrderedField.not_both with ordered, aIn, factor, neither.left
+
+end Signs
+
+-- Every monic polynomial over a real closed field taking values of
+-- opposite signs at a < b has a root between them: by the fundamental
+-- theorem of algebra for R(√−1) it splits off a linear or a positive
+-- quadratic factor, and induction on the degree.
+section Monic
+variable (R lt : Set)
+hypothesis closed : RealClosedField(R, lt)
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+notation ring C := (complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R),
+  imaginaryMul(R), (R.one, R.zero))
+
+theorem monicAt.closed (hs x : Set)
+  requires list : List(R.carrier, hs)
+  requires xIn : x ∈ K
+  shows monicAt(R, hs, x) ∈ K
+proof
+  have ordered := closed.left
+  have comm := IsField.comm_ring with (ordered.left.right)
+  have oneIn : K[1] ∈ K by typecheck
+  unfold monicAt
+  exact hornerAt.closed at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, R.one, x, hs with comm, oneIn, xIn
+
+-- A nonreal root splits off (X − u)² + v², positive on R.
+theorem monicAt.quadratic (z hs : Set)
+  requires list : List(R.carrier, hs)
+  requires zIn : z ∈ complexPairs(R)
+  requires different : conjugation(R)(z) ≠ z
+  requires root : hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), z,
+    listMap{R.carrier}(realEmbedding(R), hs)) = (R.zero, R.zero)
+  shows ∃ h, List(R.carrier, h) ∧ length{R.carrier}(hs) = succ(succ(length{R.carrier}(h))) ∧
+    ∃ u ∈ K, ∃ v ∈ K, v ≠ K[0] ∧
+      ∀ x ∈ K, monicAt(R, hs, x) = K[((x - u) * (x - u) + v * v) * monicAt(R, h, x)]
+proof
+  have ordered := closed.left
+  have comm := IsField.comm_ring with (ordered.left.right)
+  have embeddingHom := realEmbedding.hom with ordered
+  have embedding := realEmbedding.function with ordered
+  have oneIn : K[1] ∈ K by typecheck
+  have zeroIn : K[0] ∈ K by typecheck
+  obtain ⟨h, hList, hLength, factorC⟩ := conjugation.quadratic_factor at R, lt, z, hs with ordered,
+    zIn, different, root
+  obtain ⟨u, uIn, v, vIn, zPair⟩ := complexPairs.cases with ordered, zIn
+  have negU : K[-u] ∈ K by typecheck
+  have negV : K[-v] ∈ K by typecheck
+  have negNegV : K[- -v] ∈ K by typecheck
+  have conjPair := conjugation.pair with ordered, uIn, vIn
+  have vNonzero : v ≠ K[0]
+    intro vZero
+    apply different
+    have same : K[-v] = v
+      rw vZero
+      ring
+    rw [zPair, conjPair, same]
+  refine ⟨h, hList, hLength, u, uIn, v, vIn, vNonzero, ?_⟩
+  intros x xIn
+  have ex := realEmbedding.apply with ordered, xIn
+  have exIn := FunctionBetween.apply_closed with embedding, xIn
+  have atX := factorC with realEmbedding(R)(x), exIn
+  have mapHs := hornerAt.map at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, complexPairs(R),
+    imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero),
+    realEmbedding(R), R.one, x, hs with comm, embeddingHom, oneIn, xIn
+  have mapH := hornerAt.map at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, complexPairs(R),
+    imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero),
+    realEmbedding(R), R.one, x, h with comm, embeddingHom, oneIn, xIn
+  rw (IsRingHom.one with embeddingHom) at mapHs
+  rw (IsRingHom.one with embeddingHom) at mapH
+  rw [← mapHs, ← mapH] at atX
+  have hsValue := monicAt.closed with closed, list, xIn
+  have hValue := monicAt.closed with closed, hList, xIn
+  unfold monicAt at hsValue
+  unfold monicAt at hValue
+  have embedHs := realEmbedding.apply with ordered, hsValue
+  have embedH := realEmbedding.apply with ordered, hValue
+  rw [embedHs, embedH, ex, zPair, conjPair] at atX
+  rw [(imaginaryNeg.pair with ordered, uIn, vIn), (imaginaryNeg.pair with ordered, uIn, negV),
+    (imaginaryAdd.pair with ordered, xIn, zeroIn, negU, negV),
+    (imaginaryAdd.pair with ordered, xIn, zeroIn, negU, negNegV)] at atX
+  have a1 : K[x - u] ∈ K by typecheck
+  have b1 : K[0 - v] ∈ K by typecheck
+  have b2 : K[0 - -v] ∈ K by typecheck
+  rw (imaginaryMul.pair with ordered, a1, b2, hValue, zeroIn) at atX
+  have re : K[(x - u) * hornerAt{R.carrier}(R.add, R.mul, R.one, x, h) - (0 - -v) * 0] ∈ K by typecheck
+  have im : K[(x - u) * 0 + (0 - -v) * hornerAt{R.carrier}(R.add, R.mul, R.one, x, h)] ∈ K by typecheck
+  rw (imaginaryMul.pair with ordered, a1, b1, re, im) at atX
+  have first := orderedPair.first with atX
+  unfold monicAt
+  rw first
+  ring
+
+theorem monicAt.ivp (n : Nat)
+  shows ∀ hs, List(R.carrier, hs) → length{R.carrier}(hs) = n →
+    ∀ a ∈ K, ∀ b ∈ K, relates(lt, a, b) →
+    relates(lt, K[0], K[-(monicAt(R, hs, a) * monicAt(R, hs, b))]) →
+    ∃ c ∈ K, relates(lt, a, c) ∧ relates(lt, c, b) ∧ monicAt(R, hs, c) = K[0]
+proof
+  have ordered := closed.left
+  obtain ⟨field, order, _⟩ := ordered
+  have comm := IsField.comm_ring with (ordered.left.right)
+  have oneIn : K[1] ∈ K by typecheck
+  have zeroIn : K[0] ∈ K by typecheck
+  have embedding := realEmbedding.function with ordered
+  induction n using strong
+  intros hs hsList size a aIn b bIn less opposite
+  have aValue := monicAt.closed with closed, hsList, aIn
+  have bValue := monicAt.closed with closed, hsList, bIn
+  have shape := List.cases at R.carrier, hs with hsList
+  cases shape with empty | nonempty
+  . exfalso
+    have atA : monicAt(R, hs, a) = K[1]
+      unfold monicAt
+      rw [empty, hornerAt.nil]
+    have atB : monicAt(R, hs, b) = K[1]
+      unfold monicAt
+      rw [empty, hornerAt.nil]
+    rw [atA, atB] at opposite
+    have same : K[-(1 * 1)] = K[-1] by ring
+    rw same at opposite
+    exact OrderedField.not_both with ordered, oneIn, (OrderedField.one_positive with ordered), opposite
+  . obtain ⟨c0, c0In, t, tList, hsShape⟩ := nonempty
+    have hsNonempty : hs ≠ []
+      intro isEmpty
+      rw isEmpty at hsShape
+      exact List.nil_ne_cons with hsShape
+    obtain ⟨z, zIn, rootMonic⟩ := laplace.real_root at R, lt, hs with closed, hsNonempty
+    rw (monicValue.mapped_coefficients at R.carrier, complexPairs(R), imaginaryAdd(R), imaginaryMul(R),
+      realEmbedding(R), (R.one, R.zero), z, hs with embedding) at rootMonic
+    have trans := StrictLinearOrder.transitive with order
+    have tLength : length{R.carrier}(hs) = succ(length{R.carrier}(t))
+      rw hsShape
+      exact length.cons with c0In
+    by_cases fixed : conjugation(R)(z) = z
+    . obtain ⟨r, rIn, zShape⟩ := conjugation.fixed with ordered, zIn, fixed
+      rw zShape at rootMonic
+      have realRoot := realEmbedding.root with ordered, rIn, rootMonic
+      have rootAt : hornerAt{R.carrier}(R.add, R.mul, R.one, r, c0 :: t) = K[0]
+        unfold hornerAt
+        rw ← hsShape
+        exact realRoot
+      have quotient := hornerQuotient.closed at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, R.one,
+        r, t with comm, oneIn, rIn
+      have qLength := hornerQuotient.length at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, R.one,
+        r, t with comm, oneIn, rIn
+      have factorAt : ∀ x ∈ K, monicAt(R, hs, x) =
+          K[(x - r) * monicAt(R, hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t), x)]
+        intros x xIn
+        unfold monicAt
+        rw hsShape
+        exact factor.theorem at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, R.one, r, x, c0, t
+          with comm, oneIn, rIn, xIn, c0In, rootAt
+      have qA := monicAt.closed with closed, quotient, aIn
+      have qB := monicAt.closed with closed, quotient, bIn
+      rw [(factorAt with a, aIn), (factorAt with b, bIn)] at opposite
+      have arIn : K[a - r] ∈ K by typecheck
+      have brIn : K[b - r] ∈ K by typecheck
+      have xIn : K[(a - r) * (b - r)] ∈ K by typecheck
+      have yIn : K[monicAt(R, hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t), a) *
+        monicAt(R, hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t), b)] ∈ K by typecheck
+      have regroup : K[-((a - r) * monicAt(R, hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t), a) *
+          ((b - r) * monicAt(R, hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t), b)))] =
+          K[-(((a - r) * (b - r)) * (monicAt(R, hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t), a) *
+            monicAt(R, hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t), b)))] by ring
+      rw regroup at opposite
+      cases (OrderedField.product_negative with ordered, xIn, yIn, opposite) with first | second
+      . obtain ⟨_, qNeg⟩ := first
+        have below : length{R.carrier}(hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t)) < n
+          rw [qLength, ← size, tLength]
+          arith
+        obtain ⟨c, cIn, ac, cb, qRoot⟩ := ih with
+          length{R.carrier}(hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t)), below,
+          hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t), quotient, rfl, a, aIn, b, bIn, less, qNeg
+        refine ⟨c, cIn, ac, cb, ?_⟩
+        rw [(factorAt with c, cIn), qRoot]
+        ring
+      . obtain ⟨xNeg, _⟩ := second
+        cases (OrderedField.product_negative with ordered, arIn, brIn, xNeg) with leftCase | rightCase
+        . exfalso
+          obtain ⟨p1, p2⟩ := leftCase
+          have ra := (OrderedField.less_iff with ordered, rIn, aIn).backward with p1
+          have same : K[-(b - r)] = K[r - b] by ring
+          rw same at p2
+          have br := (OrderedField.less_iff with ordered, bIn, rIn).backward with p2
+          have rb := trans with r, rIn, a, aIn, b, bIn, ra, less
+          have rr := trans with r, rIn, b, bIn, r, rIn, rb, br
+          exact (OrderedField.irreflexive with ordered, rIn) with rr
+        . obtain ⟨p1, p2⟩ := rightCase
+          have same : K[-(a - r)] = K[r - a] by ring
+          rw same at p1
+          have ar := (OrderedField.less_iff with ordered, aIn, rIn).backward with p1
+          have rb := (OrderedField.less_iff with ordered, rIn, bIn).backward with p2
+          refine ⟨r, rIn, ar, rb, ?_⟩
+          unfold monicAt
+          rw hsShape
+          exact rootAt
+    . obtain ⟨h, hList, hLength, u, uIn, v, vIn, vNonzero, factorAt⟩ := monicAt.quadratic with closed,
+        hsList, zIn, fixed, rootMonic
+      have positiveAt : ∀ x ∈ K, relates(lt, K[0], K[(x - u) * (x - u) + v * v])
+        intros x xIn
+        have xuIn : K[x - u] ∈ K by typecheck
+        have notBoth : ¬(K[x - u] = K[0] ∧ v = K[0])
+          intro both
+          exact vNonzero with both.right
+        exact OrderedField.sum_squares_positive with ordered, xuIn, vIn, notBoth
+      have hA := monicAt.closed with closed, hList, aIn
+      have hB := monicAt.closed with closed, hList, bIn
+      rw [(factorAt with a, aIn), (factorAt with b, bIn)] at opposite
+      have qaIn : K[(a - u) * (a - u) + v * v] ∈ K by typecheck
+      have qbIn : K[(b - u) * (b - u) + v * v] ∈ K by typecheck
+      have xIn : K[((a - u) * (a - u) + v * v) * ((b - u) * (b - u) + v * v)] ∈ K by typecheck
+      have yIn : K[-(monicAt(R, h, a) * monicAt(R, h, b))] ∈ K by typecheck
+      have regroup : K[-(((a - u) * (a - u) + v * v) * monicAt(R, h, a) *
+          (((b - u) * (b - u) + v * v) * monicAt(R, h, b)))] =
+          K[(((a - u) * (a - u) + v * v) * ((b - u) * (b - u) + v * v)) *
+            -(monicAt(R, h, a) * monicAt(R, h, b))] by ring
+      rw regroup at opposite
+      have xPos := OrderedField.positive_mul with ordered, qaIn, qbIn, (positiveAt with a, aIn),
+        (positiveAt with b, bIn)
+      have hNeg := OrderedField.positive_factor with ordered, xIn, yIn, xPos, opposite
+      have below : length{R.carrier}(h) < n
+        rw [← size, hLength]
+        arith
+      obtain ⟨c, cIn, ac, cb, hRoot⟩ := ih with length{R.carrier}(h), below, h, hList, rfl, a, aIn, b, bIn,
+        less, hNeg
+      refine ⟨c, cIn, ac, cb, ?_⟩
+      rw [(factorAt with c, cIn), hRoot]
+      ring
+
+end Monic
 -- Every polynomial taking values of opposite signs at a < b has a root
 -- between them.
 predicate PolynomialIVP (R lt : Set) :=
