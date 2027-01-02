@@ -104,7 +104,7 @@ has nothing there. A maximal ideal above (g) then comes from Zorn's lemma.
 ## Splitting fields and the fields with pⁿ elements
 
 Adjoining roots one at a time splits a polynomial completely.
-`IsField.splitting_field` (in `Grace.Cumulus.Algebra.Field.FiniteFieldExistence`)
+`IsField.splitting_field` (in `Grace.Cumulus.Algebra.Field.SplittingRoots`)
 gives, for a monic g over a field K, a field L over K and a list of roots
 r₁, …, r<sub>d</sub> with g = (X − r₁)⋯(X − r<sub>d</sub>), read at every point of every
 commutative ring over L. The library proves it by synthetic division:
@@ -224,7 +224,7 @@ Every sentence true in all the 𝔽ₚ is true in this field of characteristic
 A system of n polynomials in n variables over a ring K,
 `PolynomialSystem(K, P, n)`, defines a map Kⁿ → Kⁿ, `polyMap(K, P, n)`, on
 the points `points(K, n)`. The property to transfer, for systems of degree
-at most d, is defined in `Grace.Cumulus.Logic.AxGrothendieck`:
+at most d, is defined in `Grace.Cumulus.Logic.PolynomialMaps`:
 
 ```g17 fragment
 predicate AxGrothendieckProperty (K : Set) (n d : Nat) :=
@@ -280,8 +280,6 @@ subfield (`FiniteField.locally_finite`), so this theorem contains the
 previous one.
 
 ## Over ℂ
-
-<!-- PENDING: ACF0.transfer -->
 
 For fixed n and d, the Ax–Grothendieck property is one first-order sentence
 of the ring signature: quantify over the coefficients of the finitely many

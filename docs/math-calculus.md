@@ -437,8 +437,11 @@ The second part evaluates an integral: if F′ = f inside [A, B], with F and
 f continuous on [A, B], then ∫<sub>A</sub><sup>B</sup> f = F(B) − F(A). On paper: on each cell
 of a partition the mean value theorem gives cᵢ with
 F(pᵢ₊₁) − F(pᵢ) = f(cᵢ)(pᵢ₊₁ − pᵢ), and summing telescopes to
-F(B) − F(A) = Σ<sub>i<N</sub> f(cᵢ)(pᵢ₊₁ − pᵢ). Every partition, however fine, has
-a Riemann sum exactly F(B) − F(A), so that is the integral. The library
+F(B) − F(A) = Σ<sub>i<N</sub> f(cᵢ)(pᵢ₊₁ − pᵢ). So every partition, however fine,
+has *some* tags, the points cᵢ, whose Riemann sum is exactly F(B) − F(A).
+Since f is continuous on [A, B], it is integrable, and on a fine enough
+partition every choice of tags gives nearly the same sum, so the integral
+is F(B) − F(A). The library
 states it as `FTC.continuous_derivative`, and, with the same hypotheses,
 as `riemannIntegral.of_continuous_derivative`:
 `riemannIntegral(f, A, B) = F(B) - F(A)`.
@@ -448,10 +451,10 @@ cells with right endpoints as tags give the Riemann sum
 Σ<sub>i=1</sub><sup>n</sup> (i/n)²(1/n) = n(n + 1)(2n + 1)/(6n³), which tends to 1/3. The
 library has no lemma that carries out this sum, and the fundamental
 theorem does it with the antiderivative x³/3 instead. The power x ↦ xⁿ is
-`realPowFunction(n)`, with derivative n xⁿ⁻¹ (`realPowFunction.derivative`);
-it lives for now beside the Bernoulli polynomials, which the block imports.
+`realPowFunction(n)`, with derivative n xⁿ⁻¹ (`realPowFunction.derivative`,
+in `Grace.Cumulus.Real.Analysis.PowerFunction`).
 
-```g17 import=Grace.Cumulus.Real,Grace.Cumulus.NumberTheory.Bernoulli.Polynomials
+```g17 import=Grace.Cumulus.Real
 theorem integral_of_square
   shows riemannIntegral(realPowFunction(2), (0:R), (1:R)) = (1:R) / 3
 proof

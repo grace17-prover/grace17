@@ -207,13 +207,39 @@ proof
 end Spans
 ```
 
-This is as far as the library goes on main. The theorems that make
-finite-dimensional linear algebra work, the *exchange lemma* (if a
-independent vectors lie in the span of b vectors, then a ≤ b) and its
-corollary that all finite bases of a space have the same size, are not in
-Cumulus yet. So `dim` is a well-defined number, but that it is the size of
-*every* finite basis is still to be proved. The proof is finite
-combinatorics, an induction on the number of vectors exchanged.
+The theorems that make finite-dimensional linear algebra work are in
+`Grace.Cumulus.Algebra.Module.Dimension`, in a section over a field K and a
+K-module V. The first is the *exchange lemma*, in the form it is used:
+independent vectors in the span of finitely many vectors are no more
+numerous than they.
+
+```g17 fragment
+theorem LinearIndependent.card_le (I G : Set)
+  requires finiteI : Finite(I)
+  requires independent : LinearIndependent(K, V, I)
+  requires boundedG : G ⊆ V.carrier
+  requires finiteG : Finite(G)
+  requires inside : I ⊆ span(K, V, G)
+  shows cardinality(I) ≤ cardinality(G)
+
+theorem Basis.card_eq (S B C : Set)
+  requires basisB : Basis(K, V, S, B)
+  requires basisC : Basis(K, V, S, C)
+  requires finiteB : Finite(B)
+  requires finiteC : Finite(C)
+  shows cardinality(B) = cardinality(C)
+```
+
+On paper, the exchange lemma is Steinitz's argument: take the independent
+vectors one at a time, and each time trade one of the spanning vectors for
+it, keeping the span (`span.exchange_finite`, `span.replace`). Independence
+guarantees that some spanning vector not yet traded can go, so each trade
+uses up a different spanning vector, and |I| ≤ |G|. It is an induction on a natural number, with
+no Choice. Invariance of dimension, `Basis.card_eq`, is the lemma applied
+twice: each basis is independent and spans what the other spans. So `dim`
+is the size of *every* finite basis (`Basis.dim_eq`), and a finite
+spanning set contains a basis (`span.exists_basis`), found by removing
+redundant vectors one at a time.
 
 ## Bases and the axiom of Choice
 
@@ -240,8 +266,16 @@ a time, ends in a basis; and the exchange lemma shows that all finite bases
 have the same size. Both arguments are inductions on a natural number, and
 both are theorems of ZF. This is why `HasDim` and `FiniteDimensional` ask
 for a finite basis outright, and why `dim` is a least natural number and
-not a cardinal chosen from a basis. Nothing in Cumulus on main states that
-an arbitrary vector space has a basis.
+not a cardinal chosen from a basis.
+
+The general theorem is in Cumulus too, in its own module
+`Grace.Cumulus.Algebra.Module.BasisChoice`, so that it stays out of the
+finite-dimensional theory: `Basis.exists` says that every vector space has
+a basis, and `Basis.exists_extending` that every independent set extends to
+one. Its proof is the textbook one: `independentSets.chain_union` shows
+that the union of a chain of independent sets is independent, and Zorn's
+lemma gives a maximal one. The axiom audit of `Basis.exists` shows Choice,
+as Blass's theorem says it must; the audit of `Basis.card_eq` does not.
 
 The determinant, matrix ring, Cramer, and Cayley–Hamilton modules used
 below declare themselves ZF in their headers, and the rest of the chapter

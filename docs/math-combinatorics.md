@@ -243,7 +243,10 @@ also sends b to a, removing a and b leaves a derangement of n points;
 otherwise, composing with the transposition (a b) and forgetting a leaves
 one of n + 1 points. The n + 1 choices of b give
 d(n + 2) = (n + 1)(d(n + 1) + d(n)). The numbers `derangement(n)` are
-defined by this recurrence, `derangements.count` proves that they count
+computed by iterating this recurrence from d(0) = 1 and d(1) = 0 (with a
+helper, `derangementAux`, that carries two consecutive terms), the
+recurrence itself is the theorem `derangement.recurrence`,
+`derangements.count` proves that they count
 `derangements(S)` for every finite S, and `derangements.formula` derives
 the alternating sum from the recurrence. With the count in hand, the
 recurrence for the sets themselves is three rewrites:
@@ -390,7 +393,9 @@ proof
 
 This is R(3, 3) ≤ 6. Equality needs the other half, that five vertices are
 not enough: the pentagon, with its diagonals as the strangers, has no
-monochromatic triangle. Cumulus does not prove that half.
+monochromatic triangle. Cumulus proves that half too, as
+`ramsey.three_three_sharp`: some simple graph on five vertices has no
+monochromatic triangle. So R(3, 3) = 6.
 
 *Try it.* Change `6` to `5` in the hypothesis `six` and read what Grace17
 says about the last line. Then open `ramsey.of_neighbors` and follow its

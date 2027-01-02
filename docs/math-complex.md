@@ -68,8 +68,12 @@ must tend to D from every direction. Conjugation, x + iy ↦ x − iy, has
 quotient h/h = 1 along the real axis and −ih/ih = −1 along the imaginary
 axis, so it has no complex derivative anywhere, although it is linear as a
 map of ℝ². Asking the directions to agree for f = u + iv gives the
-Cauchy–Riemann equations uₓ = v<sub>y</sub>, u<sub>y</sub> = −vₓ. Cumulus does not state them
-yet; its proofs work with the complex quotient directly.
+Cauchy–Riemann equations uₓ = v<sub>y</sub>, u<sub>y</sub> = −vₓ. In Cumulus they are
+`HasComplexDerivativeAt.cauchy_riemann`: if f has complex derivative D at
+a, then along the horizontal line through a the real and imaginary parts
+of f have derivatives Re D and Im D, and along the vertical line −Im D and
+Re D. Most proofs in this chapter still work with the complex quotient
+directly.
 
 The rules are the real ones, `HasComplexDerivativeAt.add`, `.mul`, `.div`,
 `.comp`, for functions on U such as `complexFunctionMul(f, g, U)`, the
@@ -302,13 +306,14 @@ and so is the sum of a series of them dominated on compact sets by a
 convergent series of constants (`HolomorphicOn.series`). The Gamma
 function is built that way.
 
-Two famous consequences are not in Cumulus yet. **Liouville's theorem**,
-that a bounded entire function is constant, follows from Cauchy's estimate
-|f′(z)| ≤ M/ρ, and its pieces are there: `HolomorphicOn.deriv_coefficient`
-says f′(z) is the first Cauchy coefficient, and
-`coefficientKernel.integral_bound` bounds the coefficient integrals by
-the maximum on the circle. The **maximum modulus principle** is missing
-too. The next section does without both.
+**Liouville's theorem**, that a bounded entire function is constant, is
+`complex.liouville`. It follows from Cauchy's estimate |f′(z)| ≤ M/ρ
+(`HolomorphicOn.deriv_estimate`): `HolomorphicOn.deriv_coefficient` says
+f′(z) is the first Cauchy coefficient, and
+`coefficientKernel.integral_bound` bounds the coefficient integrals by the
+maximum M on the circle of radius ρ. For a bounded entire function, let ρ
+grow: f′ vanishes everywhere, so f is constant. The **maximum modulus
+principle** is not in Cumulus yet.
 
 ## The fundamental theorem of algebra
 

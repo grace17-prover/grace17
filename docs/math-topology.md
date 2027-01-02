@@ -367,8 +367,10 @@ proof
 ```
 
 `ContinuousOn(f, S)` is ε–δ continuity at the points of S, within S. The
-topological statement, that [A, B] is a connected subset of the line in
-`realTopology`, is not yet in Cumulus.
+topological statement behind the intermediate value theorem, that [A, B]
+is a connected subset of the line, is `closedInterval.connected`:
+`IsConnectedSubset(ℝ, realTopology, closedInterval(A, B))` whenever
+A ≤ B.
 
 ## Cantor–Bendixson
 
