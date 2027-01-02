@@ -134,6 +134,60 @@ for k, c in enumerate(chapters):
     kicker = '' if label == 'Introduction' else label
     h = re.sub(r'<h1([^>]*)>(.*?)</h1>', rf'<div class="chapnum"><span class="ixw"><span class="ixm">IXMC{k}X</span></span>{kicker}</div><h1\1>\2</h1>', h, count=1)
     body.append(f'<section class="chapter">{h}</section>')
+def _print_filter():
+    import math
+    c, n = math.cos(math.pi), math.sin(math.pi)
+    hue = [[0.213 + c * 0.787 - n * 0.213, 0.715 - c * 0.715 - n * 0.715, 0.072 - c * 0.072 + n * 0.928],
+           [0.213 - c * 0.213 + n * 0.143, 0.715 + c * 0.285 + n * 0.140, 0.072 - c * 0.072 - n * 0.283],
+           [0.213 - c * 0.213 - n * 0.787, 0.715 - c * 0.715 + n * 0.715, 0.072 + c * 0.928 + n * 0.072]]
+    t = 1.3
+    sat = [[0.213 + 0.787 * t, 0.715 - 0.715 * t, 0.072 - 0.072 * t],
+           [0.213 - 0.213 * t, 0.715 + 0.285 * t, 0.072 - 0.072 * t],
+           [0.213 - 0.213 * t, 0.715 - 0.715 * t, 0.072 + 0.928 * t]]
+    m = [[sum(sat[i][k] * hue[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+    # invert first: c' = M (1 - c) = M·1 - M c
+    return tuple(v for i in range(3) for v in (-m[i][0], -m[i][1], -m[i][2], 255 * sum(m[i])))
+PRINT_FILTER = _print_filter()
+
+def flatten_images(h):
+    """The printed copy's figures: raster at 300 dpi on white, with no
+    transparency, and large dark solid areas lightened so that standard colour
+    ink does not warp the paper. Thin lines and lettering keep their colour."""
+    from PIL import Image, ImageFilter, ImageChops
+    out = ROOT / 'build/book/figures'
+    out.mkdir(parents=True, exist_ok=True)
+    done = {}
+    def one(m):
+        src = pathlib.Path(m.group(1))
+        if src in done: return f'src="{done[src]}"'
+        png = out / (src.stem + '.png')
+        if src.suffix == '.svg':
+            subprocess.run(['rsvg-convert', '-w', '2100', '-a', '-o', str(png), str(src)], check=True)
+            im = Image.open(png)
+        else:
+            im = Image.open(src)
+        im = im.convert('RGBA')
+        # the screen's CSS filter, invert(1) hue-rotate(180deg) saturate(1.3),
+        # done here, since Chrome prints a filtered image with a soft mask
+        alpha = im.getchannel('A')
+        im = im.convert('RGB').convert('RGB', PRINT_FILTER)
+        im.putalpha(alpha)
+        flat = Image.new('RGB', im.size, 'white')
+        flat.paste(im, mask=im.getchannel('A'))
+        # a pixel is in a solid dark area when its whole neighbourhood is dark
+        light = flat.convert('L')
+        solid = light.filter(ImageFilter.MaxFilter(15)).point(lambda v: 255 if v < 120 else 0)
+        solid = solid.filter(ImageFilter.MaxFilter(15))
+        flat = Image.composite(Image.blend(flat, Image.new('RGB', flat.size, 'white'), 0.45), flat, solid)
+        flat.save(png, dpi=(300, 300))
+        done[src] = png
+        return f'src="{png}"'
+    return re.sub(r'src="([^"]+\.(?:svg|png|jpe?g))"', one, h)
+
+if args.printed:
+    if shutil.which('rsvg-convert') is None:
+        sys.exit('build-book-pdf: the printed copy needs rsvg-convert (librsvg) to flatten its figures')
+    body = [flatten_images(b) for b in body]
 toc.append(('', 'Index'))
 def contents(pages):
     # the same boxes in both printings, so the numbers move nothing
@@ -237,6 +291,8 @@ table { border-collapse: collapse; font-size: 9.5pt; margin: .8em auto; }
 td, th { border-bottom: .5px solid #999; padding: .25em .6em; }
 ul, ol { padding-left: 1.4em; } li { margin-bottom: .2em; }
 '''
+if args.printed:   # the figures were recoloured by flatten_images
+    css = css.replace('filter: invert(1) hue-rotate(180deg) saturate(1.3);', '')
 
 title = '''<div class="title"><h1>Mathematics in Grace17</h1>
 <div class="sub">Proving Beautiful Theorems in a Universe of Sets</div>
