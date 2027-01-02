@@ -43,10 +43,11 @@ hyperreal line of calculus with infinitesimals, and in chapter 22 they
 carry a theorem about finite fields all the way to the complex numbers.
 That is Ax–Grothendieck, and it is where the book is headed.
 
-**Before you begin.** The [Introduction](introduction.md) tells the rest of
-the story: why I am building Grace17, its place among the other proof
-assistants, mathematics in the age of AI, and a tour of what has been proved
-so far. If you haven't read it yet, I suggest starting there.
+**Before you begin.** The [Introduction](math-introduction.md) tells the
+rest of the story: why I am building Grace17, its place among the other
+proof assistants, how mathematics lives in sets, and how humans and AI can
+work on the same mathematics. If you haven't read it yet, I suggest starting
+there.
 
 ## How to read this book
 

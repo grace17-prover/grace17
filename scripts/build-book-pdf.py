@@ -119,7 +119,7 @@ for k, c in enumerate(chapters):
     # A paragraph with long inline code cannot justify without rivers: set it ragged right.
     h = re.sub(r'<p>((?:(?!</p>).)*?<code>[^<]{16,}</code>.*?)</p>', r'<p class="rag">\1</p>', h, flags=re.S)
     if c == 'mathematics.md':
-        h = re.sub(r'<p><strong>Before you begin\.</strong> The <a[^>]*>Introduction</a> tells',
+        h = re.sub(r'<p><strong>Before you begin\.</strong> The (?:<a[^>]*>)?Introduction(?:</a>)? tells',
                    '<p><strong>Before you begin.</strong> The Introduction, which follows, tells', h)
         # the web page's Copyright section is the print copyright page's job
         h = re.sub(r'<h2[^>]*id="copyright"[^>]*>.*?(?=<h2)', '', h, flags=re.S)
@@ -128,9 +128,9 @@ for k, c in enumerate(chapters):
     # web-only furniture: hover notes keep their text, profile cards become plain names
     h = re.sub(r'<span class="note"[^>]*>(.*?)</span>', r'\1', h, flags=re.S)
     h = re.sub(r'<a class="profile"[^>]*>(.*?)</a>', r'\1', h, flags=re.S)
-    h = re.sub(r'<p><em>(Chapter \d+|Appendix [AB]) of .*?</em></p>', '', h, count=1)
+    h = re.sub(r'<p><em>(Chapter \d+ of|Appendix [AB] of|The Introduction to) .*?</em></p>', '', h, count=1)
     title = re.search(r'<h1[^>]*>(.*?)</h1>', h, re.S).group(1)
-    toc.append((label, re.sub('<[^>]+>', '', title)))
+    toc.append(('' if label == re.sub('<[^>]+>', '', title) else label, re.sub('<[^>]+>', '', title)))
     kicker = '' if label == 'Introduction' else label
     h = re.sub(r'<h1([^>]*)>(.*?)</h1>', rf'<div class="chapnum"><span class="ixw"><span class="ixm">IXMC{k}X</span></span>{kicker}</div><h1\1>\2</h1>', h, count=1)
     body.append(f'<section class="chapter">{h}</section>')

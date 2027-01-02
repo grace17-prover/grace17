@@ -214,7 +214,7 @@ function renderDoc(sourceMarkdown: string, outName: string, fallbackTitle: strin
   const name = title || fallbackTitle;
   const description = /^(?!#)([^\n]+)\n/m.exec(markdown.replace(/^# .*\n+/, ""))?.[1].replace(/[*_`\[\]]/g, "");
   const write = (body: string) => writeFileSync(join(out, "docs", outName), page(name, body, "../", { sidebar: bookPages.has(outName) ? bookSidebar : docsSidebar, book: bookPages.has(outName), description, edited: editedOn(source, "package.json") }));
-  if (outName === "introduction.html" || bookChapters.some(c => c.page === outName)) indexedChapters.set(outName, { html, write });
+  if (outName === "math-introduction.html" || bookChapters.some(c => c.page === outName)) indexedChapters.set(outName, { html, write });
   else write(html);
   return name;
 }
@@ -224,7 +224,7 @@ writeFileSync(join(out, "docs", "book.json"), JSON.stringify({
   version: bookInfo.version, revised: bookFields["{{book.revised}}"], revisedISO: bookRevisedISO, pdf: bookPdf,
   grace17: JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version,
   commit: execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),
-  chapters: [{ number: "", title: "", page: "mathematics.html" }, { number: "Introduction", title: "Introduction", page: "introduction.html" }, ...bookChapters],
+  chapters: [{ number: "", title: "", page: "mathematics.html" }, { number: "Introduction", title: "Introduction", page: "math-introduction.html" }, ...bookChapters],
   index: "book-index.json",
 }, null, 2) + "\n");
 let docCount = 0;
@@ -238,10 +238,10 @@ for (const { source, page: outName } of externalDocs.values()) { renderDoc(readF
 // the markers the PDF build turns into page numbers; the index page links
 // each term to the sections where it is defined and discussed.
 {
-  const chapterList = [{ number: "Introduction", title: "Introduction", page: "introduction.html" }, ...bookChapters];
+  const chapterList = [{ number: "Introduction", title: "Introduction", page: "math-introduction.html" }, ...bookChapters];
   const index = buildBookIndex(readFileSync(join(root, "docs/book-index.md"), "utf8"), chapterList.map(c => ({
     page: c.page, title: c.title, html: indexedChapters.get(c.page)!.html,
-    name: c.page === "introduction.html" ? "introduction" : c.page.replace(/^math-|\.html$/g, ""),
+    name: c.page === "math-introduction.html" ? "introduction" : c.page.replace(/^math-|\.html$/g, ""),
     label: c.number === "Introduction" ? "Intro" : c.number.replace(/^Appendix /, ""),
   })));
   for (const [outName, { write }] of indexedChapters) write(index.pages.get(outName)!);

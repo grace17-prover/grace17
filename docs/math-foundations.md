@@ -22,7 +22,7 @@ binder names this domain of discourse; it does not assert that there is a
 set of all sets. The one primitive predicate is membership, `∈` (in the
 kernel, `in/2`). Equality and the connectives belong to the logic itself.
 Soft types such as `(n : Nat)` or `(f : A → B)` are hypotheses, as the
-[introduction](introduction.md#mathematics-in-sets) explains, not a second
+[introduction](math-introduction.md#mathematics-in-sets) explains, not a second
 layer of types.
 
 The foundation also fixes a few primitive function symbols: `empty`, `pair`,
@@ -119,7 +119,7 @@ Two more axioms are available, depending on the foundation.
 nonempty set at once, so a proof can write `choose(A)` without first
 producing a family and a choice function for it. I call ZF with this
 selector ZFG. It contains ZFC, since `set.choice` is among its axioms, and
-as the [introduction](introduction.md) notes, it is a conservative
+as the [introduction](math-introduction.md) notes, it is a conservative
 extension of ZFC: a sentence in the language of ZFC that ZFG proves is
 already a theorem of ZFC. The classical reference for global choice over
 ZFC is Felgner (1971). That is a fact about the two theories, not

@@ -581,7 +581,6 @@ Code blocks and Solutions are never searched.
 - Gauss, Carl Friedrich | find: Gauss | in: complex nat geometry | max: 2
 - Gentzen, Gerhard | find: Gentzen | in: introduction foundations
 - guard | find: guard | in: library linear groups foundations | max: 2
-- Hausdorff's paradox | find: Hausdorff's paradox | in: introduction
 - hypernatural numbers | find: hypernatural | in: infinitesimals library | def: infinitesimals
 - hyperfinite sum | find: hyperfinite | in: infinitesimals
 - implicit argument | find: implicit argument | in: library
@@ -630,8 +629,6 @@ Code blocks and Solutions are never searched.
 - soundness | find: soundness; sound | in: foundations | max: 2
 - Sperner's lemma | find: Sperner | in: topology
 - successor | find: successor; `next` | in: settheory sets nat | max: 2
-- Swierczkowski's argument | find: Swierczkowski | in: introduction
-- `synthesize` | find: `synthesize`
 - Szekeres, George | find: Szekeres | in: combinatorics
 - tagged partition | find: tagged; δ-fine | in: calculus | def: calculus
 - Tau (soft-type engine) | find: Tau | in: sets

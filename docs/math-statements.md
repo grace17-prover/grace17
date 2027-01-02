@@ -198,4 +198,4 @@ proof
   exact Subset.transitive with AC, CD
 ```
 
-Previous: [Introduction](introduction.md). Next: [Sets and Functions](math-sets.md).
+Previous: [Introduction](math-introduction.md). Next: [Sets and Functions](math-sets.md).
