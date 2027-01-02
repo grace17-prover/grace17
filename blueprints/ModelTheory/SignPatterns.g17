@@ -47,6 +47,74 @@ theorem length.below_succ (m : Nat)
 proof
   omega
 
+-- The nearest root of N below ξ and above it, each a set with at most one
+-- element, and the columns there.
+def rootBelow (R lt s N ξ : Set) : Set :=
+  {z ∈ rootsOf(R, lt, s, N) | relates(lt, z, ξ) ∧
+    ∀ y ∈ rootsOf(R, lt, s, N), relates(lt, y, ξ) → ¬relates(lt, z, y)}
+def rootAbove (R lt s N ξ : Set) : Set :=
+  {z ∈ rootsOf(R, lt, s, N) | relates(lt, ξ, z) ∧
+    ∀ y ∈ rootsOf(R, lt, s, N), relates(lt, ξ, y) → ¬relates(lt, y, z)}
+def leftColumns (R lt s N ξ : Set) : Set := {column(R, lt, s, N, z) | z ∈ rootBelow(R, lt, s, N, ξ)}
+def rightColumns (R lt s N ξ : Set) : Set := {column(R, lt, s, N, z) | z ∈ rootAbove(R, lt, s, N, ξ)}
+
+-- The gap diagram: for each point off the roots, the columns at the ends
+-- of its gap and inside it.
+def gapDiagram (R lt s N : Set) : Set :=
+  {(leftColumns(R, lt, s, N, ξ), (column(R, lt, s, N, ξ), rightColumns(R, lt, s, N, ξ))) |
+    ξ ∈ Ring.carrier(R) ∖ rootsOf(R, lt, s, N)}
+
+-- A finite nonempty subset of a strict linear order has a least element.
+theorem StrictLinearOrder.least_element (A lt S : Set)
+  requires order : StrictLinearOrder(A, lt)
+  requires sub : S ⊆ A
+  requires finite : Finite(S)
+  shows Nonempty(S) → ∃ m ∈ S, ∀ x ∈ S, x = m ∨ relates(lt, m, x)
+proof
+  induction finite with G a
+  | empty =>
+    intro nonempty
+    obtain ⟨x, hx⟩ := nonempty
+    simp at hx
+  | insert using ih =>
+    intro nonempty
+    have alternatives : Nonempty(G) ∨ ¬Nonempty(G) by tauto
+    cases alternatives with some | none
+    . obtain ⟨m, hm, bottom⟩ := ih with some
+      have mA := GSubset with m, hm
+      have distinct : m ≠ a
+        intro same
+        rw ← same at aFresh
+        exact aFresh with hm
+      have compared := (StrictLinearOrder.connected with order) with m, mA, a, aMember, distinct
+      cases compared with below | above
+      . refine ⟨m, (union2.left with hm), ?_⟩
+        intros x hx
+        cases (union2.membership.forward with hx) with inG | isA
+        . exact bottom with x, inG
+        . have same := singleton.membership.forward with isA
+          rw same
+          right
+          exact below
+      . refine ⟨a, (union2.right with (singleton.self at a)), ?_⟩
+        intros x hx
+        cases (union2.membership.forward with hx) with inG | isA
+        . right
+          have xA := GSubset with x, inG
+          cases (bottom with x, inG) with same | less
+          . rw same
+            exact above
+          . exact (StrictLinearOrder.transitive with order) with a, aMember, m, mA, x, xA, above, less
+        . left
+          exact singleton.membership.forward with isA
+    . refine ⟨a, (union2.right with (singleton.self at a)), ?_⟩
+      intros x hx
+      cases (union2.membership.forward with hx) with inG | isA
+      . exfalso
+        exact none with ⟨x, inG⟩
+      . left
+        exact singleton.membership.forward with isA
+
 section Signs
 variable (R lt : Set)
 hypothesis ordered : OrderedField(R, lt)
@@ -425,5 +493,271 @@ proof
     ext y
     simp [(evalPoly.valueAt at R, lt, s, q, y with closed, assignment)]
   rwa same
+
+
+theorem rootsOf.finite (x N : Set)
+  requires sub : N ⊆ parametricPolys(x)
+  requires finite : Finite(N)
+  shows Finite(rootsOf(R, lt, s, N))
+proof
+  induction finite with G a
+  | empty =>
+    have none : rootsOf(R, lt, s, ∅) = ∅
+      ext ξ
+      simp [rootsOf]
+    rw none
+    exact Finite.empty
+  | insert using ih =>
+    by_cases flatA : Flat(R, lt, s, a)
+    . have subset : rootsOf(R, lt, s, G ∪ {a}) ⊆ rootsOf(R, lt, s, G)
+        intros y hy
+        simp [rootsOf] at hy
+        obtain ⟨yIn, q, qIn, notFlat, root⟩ := hy
+        cases (union2.membership.forward with qIn) with inG | isA
+        . simp [rootsOf]
+          exact ⟨yIn, q, inG, notFlat, root⟩
+        . exfalso
+          have same := singleton.membership.forward with isA
+          rw same at notFlat
+          exact notFlat with flatA
+      exact Finite.subset with ih, subset
+    . have rootsA := flat.roots_finite with closed, assignment, aMember, flatA
+      have subset : rootsOf(R, lt, s, G ∪ {a}) ⊆
+          rootsOf(R, lt, s, G) ∪ {y ∈ R.carrier | evalPoly(R, lt, s, a, y) = K[0]}
+        intros y hy
+        simp [rootsOf] at hy
+        obtain ⟨yIn, q, qIn, notFlat, root⟩ := hy
+        cases (union2.membership.forward with qIn) with inG | isA
+        . apply union2.left
+          simp [rootsOf]
+          exact ⟨yIn, q, inG, notFlat, root⟩
+        . apply union2.right
+          have same := singleton.membership.forward with isA
+          rw same at root
+          simp [yIn, root]
+      exact Finite.subset with (Finite.union with ih, rootsA), subset
+
+theorem column.insert (N p ξ : Set)
+  shows column(R, lt, s, insert(p, N), ξ) =
+    insert((p, signOf(R, lt, evalPoly(R, lt, s, p, ξ))), column(R, lt, s, N, ξ))
+proof
+  ext w
+  simp [column, insert.membership]
+  constructor
+  . intro member
+    obtain ⟨q, qCases, qw⟩ := member
+    cases qCases with isP | inN
+    . left
+      rw [← qw, isP]
+    . right
+      exact ⟨q, inN, qw⟩
+  . intro member
+    cases member with isP | inN
+    . refine ⟨p, ?_, ?_⟩
+      . left
+        rfl
+      . symm
+        exact isP
+    . obtain ⟨q, qN, qw⟩ := inN
+      refine ⟨q, ?_, qw⟩
+      right
+      exact qN
+
+-- Without a root of N between y and z the columns at y and z agree.
+theorem column.constant (x N y z : Set)
+  requires polys : N ⊆ parametricPolys(x)
+  requires yIn : y ∈ K
+  requires zIn : z ∈ K
+  requires order : ¬relates(lt, z, y)
+  requires noRoot : ∀ w ∈ K, ¬relates(lt, w, y) → ¬relates(lt, z, w) → w ∉ rootsOf(R, lt, s, N)
+  shows column(R, lt, s, N, y) = column(R, lt, s, N, z)
+proof
+  obtain ⟨ordered, field, _, relation⟩ := sign.setup with closed, assignment
+  have agree : ∀ q ∈ N, signOf(R, lt, evalPoly(R, lt, s, q, y)) = signOf(R, lt, evalPoly(R, lt, s, q, z))
+    intros q qN
+    have qPoly := polys with q, qN
+    by_cases flat : Flat(R, lt, s, q)
+    . rw [(flat with y, yIn), (flat with z, zIn)]
+    . obtain ⟨list, _, _⟩ := specialize.poly with closed, assignment, qPoly
+      have noQ : ∀ w ∈ K, ¬relates(lt, w, y) → ¬relates(lt, z, w) →
+          valueAt(R, specialize(R, lt, s, q), w) ≠ K[0]
+        intros w wIn wy zw root
+        rw ← (evalPoly.valueAt at R, lt, s, q, w with closed, assignment) at root
+        apply (noRoot with w, wIn, wy, zw)
+        simp [rootsOf]
+        exact ⟨wIn, q, qN, flat, root⟩
+      have positive := valueAt.sign_constant with closed, list, yIn, zIn, order, noQ
+      rw [(evalPoly.valueAt at R, lt, s, q, y with closed, assignment),
+        (evalPoly.valueAt at R, lt, s, q, z with closed, assignment)]
+      have qyIn := valueAt.closed at R, y, specialize(R, lt, s, q) with field, yIn
+      have qzIn := valueAt.closed at R, z, specialize(R, lt, s, q) with field, zIn
+      exact signOf.same_of_product with ordered, qyIn, qzIn, positive
+  ext w
+  constructor
+  . intro member
+    simp [column] at member
+    obtain ⟨q, qN, wSame⟩ := member
+    simp [column]
+    refine ⟨q, qN, ?_⟩
+    rw [← wSame, (agree with q, qN)]
+  . intro member
+    simp [column] at member
+    obtain ⟨q, qN, wSame⟩ := member
+    simp [column]
+    refine ⟨q, qN, ?_⟩
+    rw [← wSame, (agree with q, qN)]
+
+-- The nearest root below ξ, if any.
+theorem rootBelow.cases (x N ξ : Set)
+  requires polys : N ⊆ parametricPolys(x)
+  requires finite : Finite(N)
+  requires point : ξ ∈ K
+  shows (rootBelow(R, lt, s, N, ξ) = ∅ ∧ ∀ z ∈ rootsOf(R, lt, s, N), ¬relates(lt, z, ξ)) ∨
+    (∃ a ∈ rootsOf(R, lt, s, N), rootBelow(R, lt, s, N, ξ) = {a} ∧ relates(lt, a, ξ) ∧
+      ∀ z ∈ rootsOf(R, lt, s, N), relates(lt, z, ξ) → z = a ∨ relates(lt, z, a))
+proof
+  obtain ⟨ordered, _, _, _⟩ := sign.setup with closed, assignment
+  have order := ordered.right.left
+  have rootsFinite := rootsOf.finite with closed, assignment, polys, finite
+  have lowerSub : {w ∈ rootsOf(R, lt, s, N) | relates(lt, w, ξ)} ⊆ rootsOf(R, lt, s, N)
+    intros z hz
+    simp at hz
+    exact hz.left
+  have lowerFinite := Finite.subset with rootsFinite, lowerSub
+  have inK : {w ∈ rootsOf(R, lt, s, N) | relates(lt, w, ξ)} ⊆ R.carrier
+    intros z hz
+    simp [rootsOf] at hz
+    exact hz.left.left
+  by_cases some : Nonempty({w ∈ rootsOf(R, lt, s, N) | relates(lt, w, ξ)})
+  . right
+    obtain ⟨a, aS, top⟩ := (StrictLinearOrder.greatest at R.carrier, lt,
+      {w ∈ rootsOf(R, lt, s, N) | relates(lt, w, ξ)} with order, inK, lowerFinite) with some
+    simp at aS
+    obtain ⟨aRoot, aξ⟩ := aS
+    have aIn : a ∈ K
+      simp [rootsOf] at aRoot
+      exact aRoot.left
+    have topAll : ∀ z ∈ rootsOf(R, lt, s, N), relates(lt, z, ξ) → z = a ∨ relates(lt, z, a)
+      intros z zRoot zξ
+      have zS : z ∈ {w ∈ rootsOf(R, lt, s, N) | relates(lt, w, ξ)}
+        simp [zRoot, zξ]
+      exact top with z, zS
+    refine ⟨a, aRoot, ?_, aξ, topAll⟩
+    ext z
+    constructor
+    . intro member
+      simp [rootBelow] at member
+      obtain ⟨zRoot, zξ, nearest⟩ := member
+      have zIn : z ∈ K
+        simp [rootsOf] at zRoot
+        exact zRoot.left
+      cases (topAll with z, zRoot, zξ) with same | below
+      . simp [same]
+      . exfalso
+        exact (nearest with a, aRoot, aξ) with below
+    . intro member
+      have same := singleton.membership.forward with member
+      rw same
+      simp [rootBelow]
+      refine ⟨aRoot, aξ, ?_⟩
+      intros y yRoot yξ ay
+      have yIn : y ∈ K
+        simp [rootsOf] at yRoot
+        exact yRoot.left
+      cases (topAll with y, yRoot, yξ) with ya | yBelow
+      . rw ya at ay
+        exact (OrderedField.irreflexive with ordered, aIn) with ay
+      . exact (OrderedField.asymmetric with ordered, aIn, yIn, ay) with yBelow
+  . left
+    have noneBelow : ∀ z ∈ rootsOf(R, lt, s, N), ¬relates(lt, z, ξ)
+      intros z zRoot zξ
+      apply some
+      have zS : z ∈ {w ∈ rootsOf(R, lt, s, N) | relates(lt, w, ξ)}
+        simp [zRoot, zξ]
+      exact ⟨z, zS⟩
+    refine ⟨?_, noneBelow⟩
+    ext z
+    constructor
+    . intro member
+      simp [rootBelow] at member
+      exfalso
+      exact (noneBelow with z, member.left) with member.right.left
+    . intro member
+      simp at member
+
+-- The nearest root above ξ, if any.
+theorem rootAbove.cases (x N ξ : Set)
+  requires polys : N ⊆ parametricPolys(x)
+  requires finite : Finite(N)
+  requires point : ξ ∈ K
+  shows (rootAbove(R, lt, s, N, ξ) = ∅ ∧ ∀ z ∈ rootsOf(R, lt, s, N), ¬relates(lt, ξ, z)) ∨
+    (∃ b ∈ rootsOf(R, lt, s, N), rootAbove(R, lt, s, N, ξ) = {b} ∧ relates(lt, ξ, b) ∧
+      ∀ z ∈ rootsOf(R, lt, s, N), relates(lt, ξ, z) → z = b ∨ relates(lt, b, z))
+proof
+  obtain ⟨ordered, _, _, _⟩ := sign.setup with closed, assignment
+  have order := ordered.right.left
+  have rootsFinite := rootsOf.finite with closed, assignment, polys, finite
+  have upperSub : {w ∈ rootsOf(R, lt, s, N) | relates(lt, ξ, w)} ⊆ rootsOf(R, lt, s, N)
+    intros z hz
+    simp at hz
+    exact hz.left
+  have upperFinite := Finite.subset with rootsFinite, upperSub
+  have inK : {w ∈ rootsOf(R, lt, s, N) | relates(lt, ξ, w)} ⊆ R.carrier
+    intros z hz
+    simp [rootsOf] at hz
+    exact hz.left.left
+  by_cases some : Nonempty({w ∈ rootsOf(R, lt, s, N) | relates(lt, ξ, w)})
+  . right
+    obtain ⟨b, bS, bottom⟩ := (StrictLinearOrder.least_element at R.carrier, lt,
+      {w ∈ rootsOf(R, lt, s, N) | relates(lt, ξ, w)} with order, inK, upperFinite) with some
+    simp at bS
+    obtain ⟨bRoot, ξb⟩ := bS
+    have bIn : b ∈ K
+      simp [rootsOf] at bRoot
+      exact bRoot.left
+    have bottomAll : ∀ z ∈ rootsOf(R, lt, s, N), relates(lt, ξ, z) → z = b ∨ relates(lt, b, z)
+      intros z zRoot ξz
+      have zS : z ∈ {w ∈ rootsOf(R, lt, s, N) | relates(lt, ξ, w)}
+        simp [zRoot, ξz]
+      exact bottom with z, zS
+    refine ⟨b, bRoot, ?_, ξb, bottomAll⟩
+    ext z
+    constructor
+    . intro member
+      simp [rootAbove] at member
+      obtain ⟨zRoot, ξz, nearest⟩ := member
+      cases (bottomAll with z, zRoot, ξz) with same | above
+      . simp [same]
+      . exfalso
+        exact (nearest with b, bRoot, ξb) with above
+    . intro member
+      have same := singleton.membership.forward with member
+      rw same
+      simp [rootAbove]
+      refine ⟨bRoot, ξb, ?_⟩
+      intros y yRoot ξy yb
+      have yIn : y ∈ K
+        simp [rootsOf] at yRoot
+        exact yRoot.left
+      cases (bottomAll with y, yRoot, ξy) with yb2 | bBelow
+      . rw yb2 at yb
+        exact (OrderedField.irreflexive with ordered, bIn) with yb
+      . exact (OrderedField.asymmetric with ordered, yIn, bIn, yb) with bBelow
+  . left
+    have noneAbove : ∀ z ∈ rootsOf(R, lt, s, N), ¬relates(lt, ξ, z)
+      intros z zRoot ξz
+      apply some
+      have zS : z ∈ {w ∈ rootsOf(R, lt, s, N) | relates(lt, ξ, w)}
+        simp [zRoot, ξz]
+      exact ⟨z, zS⟩
+    refine ⟨?_, noneAbove⟩
+    ext z
+    constructor
+    . intro member
+      simp [rootAbove] at member
+      exfalso
+      exact (noneAbove with z, member.left) with member.right.left
+    . intro member
+      simp at member
 
 end Single
