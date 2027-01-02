@@ -269,8 +269,8 @@ the library's proof of `nonstandard.chain_rule` handles that case
 separately: then D is 0 and the error is 0. The ε–δ proof in Cumulus,
 `HasDerivativeAt.comp`, needs two radii and the same case split.
 
-The conclusions are the Cumulus predicates, so the rules apply to the worked
-derivatives as they stand:
+The conclusions are the Cumulus predicates, so the rules apply directly to the
+worked derivatives:
 
 ```g17 import=Grace.Cumulus.Real.InfinitesimalCalculus
 section Keisler

@@ -246,7 +246,7 @@ proof
 ```
 
 The limit laws are stated for sequences written as lambdas, so they apply
-to the sequences of this chapter as written: `ConvergesTo.add_terms` for
+directly to the sequences of this chapter: `ConvergesTo.add_terms` for
 `fun n => u(n) + v(n)`, with `sub_terms`, `neg_terms`, and `mul_terms`
 beside it, `ConvergesTo.const_mul` for `fun n => c * u(n)`,
 `ConvergesTo.constant` for `fun n => c`, and `ConvergesTo.reciprocals`
