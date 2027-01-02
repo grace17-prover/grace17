@@ -1,0 +1,383 @@
+-- The meaning of fact(n) = if n = 0 then 1 else n · fact(n − 1): its
+-- functional on partial functions ℕ ⇀ ℕ is Scott continuous, its iterates
+-- from ∅ are the factorial below n, and its least fixed point is the graph
+-- of factorial.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Computation.FactorialSemantics
+import Kleene
+import PartialFunctions
+import FixedPoint.KnasterTarski
+
+-- One unfolding of the program: (0, 1), and (n + 1, (n + 1)·v) for each
+-- pair (n, v) of g.
+def factorialStepOf (g : Set) : Set :=
+  { p ∈ ℕ × ℕ | p = (0, 1) ∨ ∃ n ∈ ℕ, ∃ v ∈ ℕ, (n, v) ∈ g ∧ p = (succ(n), succ(n) * v) }
+
+def factorialStep : Set := (g ∈ partialFunctions(ℕ, ℕ) ↦ factorialStepOf(g))
+
+-- The graph of factorial below n.
+def factorialBelow (n : Nat) : Set := { p ∈ ℕ × ℕ | ∃ k ∈ ℕ, k < n ∧ p = (k, factorial(k)) }
+
+theorem factorial.graph_membership (p : Set)
+  shows p ∈ (k ∈ ℕ ↦ factorial(k)) ↔ ∃ k ∈ ℕ, p = (k, factorial(k))
+proof
+  have lambda : LambdaOn((k ∈ ℕ ↦ factorial(k)), ℕ) by typecheck
+  constructor
+  . intro member
+    obtain ⟨functional, pairs, total⟩ := lambda
+    obtain ⟨k, kNat, y, shape⟩ := pairs with p, member
+    rw shape at member
+    have value := LambdaOn.apply with lambda, member
+    simp at value
+    rw ← value at shape
+    exact ⟨k, kNat, shape⟩
+  . intro found
+    obtain ⟨k, kNat, shape⟩ := found
+    have pair := LambdaOn.pair_apply with lambda, kNat
+    simp at pair
+    rw shape
+    exact pair
+
+theorem factorialStepOf.partial (g : Set)
+  requires partial : g ∈ partialFunctions(ℕ, ℕ)
+  shows factorialStepOf(g) ∈ partialFunctions(ℕ, ℕ)
+proof
+  have gFunctional := (partialFunctions.member_iff.forward with partial).right
+  unfold Functional at gFunctional
+  apply partialFunctions.member_iff.backward
+  constructor
+  . intros p hp
+    exact (factorialStepOf.membership.forward with hp).left
+  . intros x y first z second
+    unfold relates at first
+    unfold relates at second
+    obtain ⟨boundedY, shapeY⟩ := factorialStepOf.membership.forward with first
+    obtain ⟨boundedZ, shapeZ⟩ := factorialStepOf.membership.forward with second
+    cases shapeY with zeroY | stepY
+    . obtain ⟨xZero, yOne⟩ := orderedPair.injective with zeroY
+      cases shapeZ with zeroZ | stepZ
+      . obtain ⟨xZero2, zOne⟩ := orderedPair.injective with zeroZ
+        cc
+      . exfalso
+        obtain ⟨m, mNat, w, wNat, inG, equalZ⟩ := stepZ
+        obtain ⟨xSucc, zValue⟩ := orderedPair.injective with equalZ
+        rw xZero at xSucc
+        arith
+    . obtain ⟨n, nNat, v, vNat, inGY, equalY⟩ := stepY
+      obtain ⟨xSuccY, yValue⟩ := orderedPair.injective with equalY
+      cases shapeZ with zeroZ | stepZ
+      . exfalso
+        obtain ⟨xZero, zOne⟩ := orderedPair.injective with zeroZ
+        rw xZero at xSuccY
+        arith
+      . obtain ⟨m, mNat, w, wNat, inGZ, equalZ⟩ := stepZ
+        obtain ⟨xSuccZ, zValue⟩ := orderedPair.injective with equalZ
+        have same : n = m by arith
+        rw ← same at inGZ
+        have values := gFunctional with n, v, inGY, w, inGZ
+        rw [yValue, zValue, same, values]
+
+theorem factorialStep.apply (g : Set)
+  requires partial : g ∈ partialFunctions(ℕ, ℕ)
+  shows factorialStep(g) = factorialStepOf(g)
+proof
+  unfold factorialStep
+  simp
+
+theorem factorialStep.function
+  shows factorialStep : partialFunctions(ℕ, ℕ) → partialFunctions(ℕ, ℕ)
+proof
+  have values : ∀ g ∈ partialFunctions(ℕ, ℕ), factorialStepOf(g) ∈ partialFunctions(ℕ, ℕ)
+    intros g hg
+    exact factorialStepOf.partial with hg
+  unfold factorialStep
+  typecheck
+
+theorem factorialStepOf.monotone (g h : Set)
+  requires subset : g ⊆ h
+  shows factorialStepOf(g) ⊆ factorialStepOf(h)
+proof
+  intros p hp
+  obtain ⟨bounded, shape⟩ := factorialStepOf.membership.forward with hp
+  apply factorialStepOf.membership.backward
+  refine ⟨bounded, ?_⟩
+  cases shape with zero | step
+  . left
+    exact zero
+  . right
+    obtain ⟨n, nNat, v, vNat, inG, equal⟩ := step
+    have inH := subset with (n, v), inG
+    exact ⟨n, nNat, v, vNat, inH, equal⟩
+
+-- Each pair of F(g) comes from at most one pair of g, so F preserves
+-- directed unions.
+theorem factorialStep.continuous
+  shows ScottContinuous(factorialStep, partialFunctionOrder(ℕ, ℕ))
+proof
+  have pointsSame := partialFunctionOrder.points at ℕ, ℕ
+  have function := factorialStep.function
+  refine ⟨?_, ?_, ?_⟩
+  . rw pointsSame
+    exact function
+  . intros x hx y hy le
+    rw pointsSame at hx
+    rw pointsSame at hy
+    have subset := partialFunctionOrder.relates.forward with hx, hy, le
+    have stepX := factorialStepOf.partial with hx
+    have stepY := factorialStepOf.partial with hy
+    have larger := factorialStepOf.monotone with subset
+    rw [factorialStep.apply with hx, factorialStep.apply with hy]
+    exact partialFunctionOrder.relates.backward with stepX, stepY, larger
+  . intros D directed
+    have both := partialFunctions.directed_union with directed
+    have unionMember := both.left
+    have supremum := partialFunctionOrder.dsup with directed
+    obtain ⟨inPoints, nonempty, common⟩ := directed
+    rw pointsSame at inPoints
+    have stepUnion := factorialStepOf.partial with unionMember
+    rw [supremum, factorialStep.apply with unionMember]
+    unfold IsLUB
+    rw pointsSame
+    constructor
+    . have imageSubset := functionImage.subset at factorialStep, D, partialFunctions(ℕ, ℕ)
+      refine ⟨stepUnion, imageSubset, ?_⟩
+      intros y hy
+      obtain ⟨yIn, g, hg, same⟩ := functionImage.membership.forward with hy
+      have gMember := inPoints with g, hg
+      have below := union.subset_of_member with hg
+      have larger := factorialStepOf.monotone with below
+      rw [same, factorialStep.apply with gMember]
+      have stepG := factorialStepOf.partial with gMember
+      exact partialFunctionOrder.relates.backward with stepG, stepUnion, larger
+    . intros b hb bound
+      obtain ⟨bIn, subsetImage, above⟩ := bound
+      -- F(g) ⊆ b for every g ∈ D.
+      have eachBelow : ∀ g ∈ D, factorialStepOf(g) ⊆ b
+        intros g hg
+        have gMember := inPoints with g, hg
+        have stepG := factorialStepOf.partial with gMember
+        have valueIn := FunctionBetween.apply_closed with function, gMember
+        have inImage : factorialStep(g) ∈ functionImage(factorialStep, D, partialFunctions(ℕ, ℕ))
+          exact functionImage.membership.backward with ⟨valueIn, g, hg, rfl⟩
+        have related := above with factorialStep(g), inImage
+        rw factorialStep.apply with gMember at related
+        exact partialFunctionOrder.relates.forward with stepG, hb, related
+      have contained : factorialStepOf(⋃ D) ⊆ b
+        intros p hp
+        obtain ⟨bounded, shape⟩ := factorialStepOf.membership.forward with hp
+        cases shape with zero | step
+        . obtain ⟨g, hg⟩ := nonempty
+          have inStep : p ∈ factorialStepOf(g)
+            apply factorialStepOf.membership.backward
+            refine ⟨bounded, ?_⟩
+            left
+            exact zero
+          exact (eachBelow with g, hg) with p, inStep
+        . obtain ⟨n, nNat, v, vNat, inUnion, equal⟩ := step
+          obtain ⟨g, hg, inG⟩ := union.membership.forward with inUnion
+          have inStep : p ∈ factorialStepOf(g)
+            apply factorialStepOf.membership.backward
+            refine ⟨bounded, ?_⟩
+            right
+            exact ⟨n, nNat, v, vNat, inG, equal⟩
+          exact (eachBelow with g, hg) with p, inStep
+      exact partialFunctionOrder.relates.backward with stepUnion, hb, contained
+
+theorem factorialBelow.partial (n : Nat)
+  shows factorialBelow(n) ∈ partialFunctions(ℕ, ℕ)
+proof
+  apply partialFunctions.member_iff.backward
+  constructor
+  . intros p hp
+    exact (factorialBelow.membership.forward with hp).left
+  . intros x y first z second
+    unfold relates at first
+    unfold relates at second
+    obtain ⟨boundedY, j, jNat, jBelow, equalY⟩ := factorialBelow.membership.forward with first
+    obtain ⟨boundedZ, i, iNat, iBelow, equalZ⟩ := factorialBelow.membership.forward with second
+    obtain ⟨xj, yValue⟩ := orderedPair.injective with equalY
+    obtain ⟨xi, zValue⟩ := orderedPair.injective with equalZ
+    rw [yValue, zValue, ← xj, ← xi]
+
+-- F applied n times to ∅ is factorial below n.
+theorem factorialStep.iterate (n : Nat)
+  shows functionIterate(factorialStep, ∅, n) = factorialBelow(n)
+proof
+  induction n
+  | zero =>
+    rw functionIterate.zero
+    apply set.extensionality
+    intro p
+    constructor
+    . intro member
+      exfalso
+      exact set.empty with member
+    . intro member
+      exfalso
+      obtain ⟨bounded, k, kNat, kBelow, equal⟩ := factorialBelow.membership.forward with member
+      arith
+  | succ(k) using ih =>
+    have below := factorialBelow.partial at k
+    rw [functionIterate.succ, ih, factorialStep.apply with below]
+    apply set.extensionality
+    intro p
+    constructor
+    . intro member
+      obtain ⟨bounded, shape⟩ := factorialStepOf.membership.forward with member
+      apply factorialBelow.membership.backward
+      refine ⟨bounded, ?_⟩
+      cases shape with zero | step
+      . have first : 0 < succ(k) by arith
+        have value : factorial(0) = 1 by compute
+        rw ← value at zero
+        exact ⟨0, _, first, zero⟩
+      . obtain ⟨n, nNat, v, vNat, inBelow, equal⟩ := step
+        obtain ⟨pairBounded, j, jNat, jBelow, pairEqual⟩ := factorialBelow.membership.forward with inBelow
+        obtain ⟨nj, vValue⟩ := orderedPair.injective with pairEqual
+        have next : succ(n) < succ(k) by arith
+        have value := factorial.succ at n
+        rw [vValue, ← nj, ← value] at equal
+        exact ⟨succ(n), _, next, equal⟩
+    . intro member
+      obtain ⟨bounded, j, jNat, jBelow, equal⟩ := factorialBelow.membership.forward with member
+      apply factorialStepOf.membership.backward
+      refine ⟨bounded, ?_⟩
+      have shape := natural.zero_or_successor at j with *
+      cases shape with zero | successor
+      . left
+        have value : factorial(0) = 1 by compute
+        rw [zero, value] at equal
+        exact equal
+      . right
+        obtain ⟨i, iNat, iSucc⟩ := successor
+        have earlier : i < k by arith
+        have factorialNat : factorial(i) ∈ ℕ by typecheck
+        have inBelow : (i, factorial(i)) ∈ factorialBelow(k)
+          apply factorialBelow.membership.backward
+          have pair := product.pair at i, factorial(i), ℕ, ℕ with *
+          exact ⟨pair, i, _, earlier, rfl⟩
+        have value := factorial.succ at i
+        rw [iSucc, value] at equal
+        exact ⟨i, _, factorial(i), factorialNat, inBelow, equal⟩
+
+theorem factorial.least_fixed_point
+  shows kleeneFix(partialFunctionOrder(ℕ, ℕ), factorialStep) = (k ∈ ℕ ↦ factorial(k))
+proof
+  have dcpo := partialFunctionOrder.dcpo at ℕ, ℕ
+  have continuous := factorialStep.continuous
+  have directed := kleeneChain.directed with dcpo, continuous
+  have supremum := partialFunctionOrder.dsup with directed
+  have bottom := partialFunctionOrder.dbot at ℕ, ℕ
+  unfold kleeneFix
+  rw supremum
+  apply set.extensionality
+  intro p
+  rw factorial.graph_membership
+  constructor
+  . intro member
+    obtain ⟨g, hg, inG⟩ := union.membership.forward with member
+    obtain ⟨n, nNat, same⟩ := kleeneChain.membership.forward with hg
+    rw [bottom, factorialStep.iterate] at same
+    rw ← same at inG
+    obtain ⟨bounded, k, kNat, kBelow, equal⟩ := factorialBelow.membership.forward with inG
+    exact ⟨k, kNat, equal⟩
+  . intro found
+    obtain ⟨k, kNat, equal⟩ := found
+    have inChain : functionIterate(factorialStep, dbot(partialFunctionOrder(ℕ, ℕ)), succ(k)) ∈ kleeneChain(partialFunctionOrder(ℕ, ℕ), factorialStep)
+      exact ⟨succ(k), _, rfl⟩
+    rw [bottom, factorialStep.iterate] at inChain
+    have inBelow : p ∈ factorialBelow(succ(k))
+      apply factorialBelow.membership.backward
+      have factorialNat : factorial(k) ∈ ℕ by typecheck
+      have pair := product.pair at k, factorial(k), ℕ, ℕ with *
+      have below : k < succ(k) by arith
+      rw ← equal at pair
+      exact ⟨pair, k, kNat, below, equal⟩
+    apply union.membership.backward
+    exact ⟨factorialBelow(succ(k)), inChain, inBelow⟩
+
+-- The same functional on all subsets of ℕ × ℕ, where Knaster–Tarski
+-- applies: its least fixed point is the same graph.
+def factorialOnPairs : Set := (g ∈ 𝒫(ℕ × ℕ) ↦ factorialStepOf(g))
+
+theorem factorialOnPairs.monotone
+  shows MonotoneOnSubsets(factorialOnPairs, ℕ × ℕ)
+proof
+  have values : ∀ g ∈ 𝒫(ℕ × ℕ), factorialStepOf(g) ∈ 𝒫(ℕ × ℕ)
+    intros g hg
+    apply powerset.membership_iff.backward
+    intros p hp
+    exact (factorialStepOf.membership.forward with hp).left
+  have function : factorialOnPairs : 𝒫(ℕ × ℕ) → 𝒫(ℕ × ℕ)
+    unfold factorialOnPairs
+    typecheck
+  refine ⟨function, ?_⟩
+  intros A hA B hB subset
+  unfold factorialOnPairs
+  simp
+  exact factorialStepOf.monotone with subset
+
+theorem factorialOnPairs.contains (k : Nat)
+  shows (k, factorial(k)) ∈ leastFixedPoint(factorialOnPairs, ℕ × ℕ)
+proof
+  have monotone := factorialOnPairs.monotone
+  have fixed := leastFixedPoint.fixed with monotone
+  have within := leastFixedPoint.subset with monotone
+  have bounded := powerset.membership_iff.backward with within
+  have unfolded : factorialOnPairs(leastFixedPoint(factorialOnPairs, ℕ × ℕ)) =
+    factorialStepOf(leastFixedPoint(factorialOnPairs, ℕ × ℕ))
+    unfold factorialOnPairs
+    simp
+  rw unfolded at fixed
+  induction k
+  | zero =>
+    have value : factorial(0) = 1 by compute
+    have pair := product.pair at 0, 1, ℕ, ℕ with *
+    have inStep : (0, 1) ∈ factorialStepOf(leastFixedPoint(factorialOnPairs, ℕ × ℕ))
+      apply factorialStepOf.membership.backward
+      refine ⟨pair, ?_⟩
+      left
+      rfl
+    rw [value, ← fixed]
+    exact inStep
+  | succ(j) using ih =>
+    have factorialNat : factorial(j) ∈ ℕ by typecheck
+    have valueNat : succ(j) * factorial(j) ∈ ℕ by typecheck
+    have pair := product.pair at succ(j), succ(j) * factorial(j), ℕ, ℕ with *
+    have inStep : (succ(j), succ(j) * factorial(j)) ∈ factorialStepOf(leastFixedPoint(factorialOnPairs, ℕ × ℕ))
+      apply factorialStepOf.membership.backward
+      refine ⟨pair, ?_⟩
+      right
+      exact ⟨j, _, factorial(j), factorialNat, ih, rfl⟩
+    have value := factorial.succ at j
+    rw [← fixed, value]
+    exact inStep
+
+theorem factorial.tarski
+  shows leastFixedPoint(factorialOnPairs, ℕ × ℕ) = (k ∈ ℕ ↦ factorial(k))
+proof
+  have monotone := factorialOnPairs.monotone
+  -- The graph is a fixed point, by Kleene's theorem on partial functions.
+  have dcpo := partialFunctionOrder.dcpo at ℕ, ℕ
+  have continuous := factorialStep.continuous
+  obtain ⟨member, fixedKleene⟩ := kleene.fixed with dcpo, continuous
+  have least := factorial.least_fixed_point
+  rw least at member
+  rw least at fixedKleene
+  rw partialFunctionOrder.points at member
+  rw factorialStep.apply with member at fixedKleene
+  have graphBounded := (partialFunctions.member_iff.forward with member).left
+  have graphSubset := powerset.membership_iff.backward with graphBounded
+  have onPairs : factorialOnPairs((k ∈ ℕ ↦ factorial(k))) = (k ∈ ℕ ↦ factorial(k))
+    unfold factorialOnPairs
+    simp [fixedKleene]
+  have below := leastFixedPoint.least with graphBounded, onPairs
+  apply Subset.antisymmetric with below
+  intros p hp
+  obtain ⟨k, kNat, shape⟩ := factorial.graph_membership.forward with hp
+  rw shape
+  exact factorialOnPairs.contains at k

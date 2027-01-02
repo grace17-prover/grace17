@@ -609,6 +609,36 @@ Choice enters through the ultrafilter lemma and through Łoś's theorem, and
 the axiom audit shows where; the syntax, satisfaction, and the algebra are
 ZF.
 
+## Computation
+
+`Grace.Cumulus.Computation` makes programs sets. `Computation.PrimRec`
+declares primitive recursive codes as one datatype, `PrimRec(ℕ)`, whose
+`denote(c)` is a total function from lists of naturals to lists of
+naturals, with codes for addition and multiplication.
+`Computation.Ackermann` defines Ackermann's function by the lexicographic
+measure and proves its growth laws, and `Computation.AckermannNotPrimRec`
+proves that every code is majorized by a row of `ack` and that `ack` is
+not primitive recursive. `Computation.Turing` defines Sipser's Turing
+machines with a one-way tape: a machine is any list of naturals, a
+configuration a triple, and a run a recursion on time, and halting
+persists. `Computation.MachineCodes` numbers lists of naturals
+injectively, and `Computation.Halting` proves that no machine decides the
+set of numbers of machines that halt on their own number.
+`Computation.PolyBounds`, `Computation.TapeBound`, `Computation.Sequence`
+and `Computation.Complexity` add a little complexity theory: polynomial
+bounds c·(n + 1)^k, the fact that a machine writes only near its input,
+sequential composition of machines, the classes P and NP (NP by
+verifiers), P ⊆ NP, and polynomial-time reductions, which compose and
+under which P is closed.
+`Computation.Domains` and `Computation.Kleene` prove Kleene's fixed point
+theorem: in a pointed directed-complete partial order a Scott continuous
+map has a least fixed point, the supremum of its iterates from the least
+element. `Computation.PartialFunctions` shows that the partial functions
+from A to B, ordered by inclusion, form such an order, and
+`Computation.FactorialSemantics` computes the least fixed point of the
+factorial program's functional as the graph of `factorial`, by Kleene and
+again by Knaster–Tarski. Everything in the area is proved in ZF.
+
 ## How the library grows
 
 The library grows by subject, and the [Top 100](top-100.md) records which of

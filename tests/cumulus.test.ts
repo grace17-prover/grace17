@@ -67,6 +67,8 @@ test("Cumulus source headers stay approachable", () => {
     // codes, lists, and countability; infinite games join relations,
     // function spaces, and parity; Gale–Stewart joins them with fixed
     // points, choice functions, and ordinals.
+    // Complexity joins machines, their tape bounds, sequential composition,
+    // and polynomial bounds.
     const synthesisLimits: Readonly<Record<string, number>> = {
       "/Algebra/MatrixAnnihilator.g17": 4,
       "/Algebra/Polynomial/Nullstellensatz.g17": 8,
@@ -91,6 +93,7 @@ test("Cumulus source headers stay approachable", () => {
       "/GameTheory/Zermelo.g17": 4,
       "/GameTheory/InfiniteGame.g17": 4,
       "/GameTheory/GaleStewart.g17": 4,
+      "/Computation/Complexity.g17": 4,
     };
     const synthesisLimit = Object.entries(synthesisLimits).find(([suffix]) => file.endsWith(suffix))?.[1] ?? 3;
     const limit = file.includes("/Real/Analysis/") ? 8 : synthesisLimit;
