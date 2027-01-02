@@ -1,0 +1,168 @@
+-- Every vector space has a basis, and every independent set extends to
+-- one. This module uses the axiom of Choice, through Zorn's lemma applied
+-- to the independent sets ordered by inclusion; over ZF the statement is
+-- equivalent to Choice (Blass).
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Algebra.Module.BasisChoice
+import Dimension
+import Set.MaximalPrinciple
+
+-- A finite subset of the union of a nonempty chain of sets lies in one
+-- member of the chain (ZF).
+theorem chain.finite_subset (S F : Set)
+  requires inhabited : Nonempty(S)
+  requires nested : ∀ C ∈ S, ∀ D ∈ S, C ⊆ D ∨ D ⊆ C
+  requires finite : Finite(F)
+  requires inside : F ⊆ ⋃(S)
+  shows ∃ C ∈ S, F ⊆ C
+proof
+  induction finite with G a
+  | empty =>
+    obtain ⟨C, hC⟩ := inhabited
+    exact ⟨C, hC, empty.subset at C⟩
+  | insert using GSubset, GFinite, aMember, aFresh, ih =>
+    obtain ⟨C, hC, GC⟩ := ih
+    obtain ⟨D, hD, aD⟩ := set.union.forward with aMember
+    cases (nested with C, hC, D, hD) with CD | DC
+    . have covered : G ∪ {a} ⊆ D
+        intros y hy
+        cases (union2.membership.forward with hy) with inG | isA
+        . exact CD with y, (GC with y, inG)
+        . have same : y = a by simpa using isA
+          rw same
+          exact aD
+      exact ⟨D, hD, covered⟩
+    . have covered : G ∪ {a} ⊆ C
+        intros y hy
+        cases (union2.membership.forward with hy) with inG | isA
+        . exact GC with y, inG
+        . have same : y = a by simpa using isA
+          rw same
+          exact DC with a, aD
+      exact ⟨C, hC, covered⟩
+
+section Bases
+variable (K V : Set)
+hypothesis field : Field(K)
+hypothesis module : Module(V, K)
+
+-- The linearly independent sets of vectors.
+def independentSets : Set := { B ∈ 𝒫(V.carrier) | LinearIndependent(K, V, B) }
+
+-- The union of a nonempty chain of independent sets is independent: a
+-- dependence involves finitely many vectors, and they lie in one member.
+theorem independentSets.chain_union (S : Set)
+  requires inhabited : Nonempty(S)
+  requires family : S ⊆ independentSets(K, V)
+  requires nested : ∀ C ∈ S, ∀ D ∈ S, C ⊆ D ∨ D ⊆ C
+  shows ⋃(S) ∈ independentSets(K, V)
+proof
+  have bounded : ⋃(S) ⊆ V.carrier
+    intros y hy
+    obtain ⟨C, hC, yC⟩ := set.union.forward with hy
+    have member := family with C, hC
+    simp [independentSets] at member
+    obtain ⟨inPowerset, independentC⟩ := member
+    have CBounded := set.powerset.forward with inPowerset
+    exact CBounded with y, yC
+  have independent : LinearIndependent(K, V, ⋃(S))
+    intros b hb inSpan
+    have restBounded : ⋃(S) ∖ {b} ⊆ V.carrier
+      intros y hy
+      simp at hy
+      exact bounded with y, hy.left
+    obtain ⟨F, FRest, finiteF, bSpan⟩ :=
+      span.finite_support at K, V with module, restBounded, inSpan
+    have finiteFb := Finite.union with finiteF, (Finite.singleton at b)
+    have insideFb : F ∪ {b} ⊆ ⋃(S)
+      intros y hy
+      cases (union2.membership.forward with hy) with inF | isB
+      . have rest := FRest with y, inF
+        simp at rest
+        exact rest.left
+      . have same : y = b by simpa using isB
+        rw same
+        exact hb
+    obtain ⟨C, hC, FbC⟩ := chain.finite_subset with inhabited, nested, finiteFb,
+      insideFb
+    have member := family with C, hC
+    simp [independentSets] at member
+    obtain ⟨CPowerset, CIndependent⟩ := member
+    have bC : b ∈ C := FbC with b, (by simp)
+    have FC : F ⊆ C ∖ {b}
+      intros y hy
+      have yC : y ∈ C := FbC with y, (by simp [hy])
+      have rest := FRest with y, hy
+      simp at rest
+      simp [yC, rest.right]
+    have grow := span.monotone at K, V with module, FC
+    unfold LinearIndependent at CIndependent
+    exact (CIndependent with b, bC) with (grow with b, bSpan)
+  simp [independentSets]
+
+-- Every independent set extends to a basis of the whole space.
+theorem Basis.exists_extending (I : Set)
+  requires bounded : I ⊆ V.carrier
+  requires independent : LinearIndependent(K, V, I)
+  shows ∃ B, I ⊆ B ∧ Basis(K, V, V.carrier, B)
+proof
+  have seed : I ∈ independentSets(K, V)
+    simp [independentSets]
+  have closed : ∀ S, Nonempty(S) → S ⊆ independentSets(K, V) →
+      (∀ C ∈ S, ∀ D ∈ S, C ⊆ D ∨ D ⊆ C) → ⋃(S) ∈ independentSets(K, V)
+    intros S inhabited family nested
+    exact independentSets.chain_union with field, module, inhabited, family,
+      nested
+  obtain ⟨M, memberM, extends, maximal⟩ := maximal_extension with seed, closed
+  have memberCopy := memberM
+  simp [independentSets] at memberCopy
+  obtain ⟨powersetM, independentM⟩ := memberCopy
+  have boundedM : M ⊆ V.carrier := set.powerset.forward with powersetM
+  have spans : span(K, V, M) = V.carrier
+    have below := span.subset_carrier at K, V, M with module
+    have above : V.carrier ⊆ span(K, V, M)
+      intros x hx
+      by_contra outside
+      have larger := LinearIndependent.insert at K, V with field, module,
+        boundedM, independentM, hx, outside
+      have largerBounded : M ∪ {x} ⊆ V.carrier
+        intros y hy
+        cases (union2.membership.forward with hy) with inM | isX
+        . exact boundedM with y, inM
+        . have same : y = x by simpa using isX
+          rw same
+          exact hx
+      have largerMember : M ∪ {x} ∈ independentSets(K, V)
+        simp [independentSets]
+      have same := maximal with M ∪ {x}, largerMember,
+        (union2.subset_left at M, {x})
+      have xM : x ∈ M
+        rw ← same
+        simp
+      have spansM := span.contains at K, V, M with module, boundedM
+      exact outside with (spansM with x, xM)
+    exact Subset.antisymmetric with below, above
+  have basis : Basis(K, V, V.carrier, M)
+    unfold LinearIndependent at independentM
+    unfold Basis
+    exact ⟨boundedM, spans, independentM⟩
+  exact ⟨M, extends, basis⟩
+
+-- Every vector space has a basis.
+theorem Basis.exists
+  shows ∃ B, Basis(K, V, V.carrier, B)
+proof
+  have bounded := empty.subset at V.carrier
+  have independent : LinearIndependent(K, V, ∅)
+    intros b hb
+    exfalso
+    exact set.empty with hb
+  obtain ⟨B, contains, basis⟩ := Basis.exists_extending at K, V with field, module,
+    bounded, independent
+  exact ⟨B, basis⟩
+
+end Bases
