@@ -34,9 +34,10 @@ proof. Then extend it: state and prove that `A ∩ B ∩ C ⊆ A`.
 
 ## Equality by extensionality
 
-Two sets are equal when they have the same elements. `ext x` turns `A = B`
-into `x ∈ A ↔ x ∈ B` for an arbitrary `x`. Here is the proof the previous
-chapter left unfinished:
+Two sets are equal precisely when they contain the same elements. This is
+the Axiom of Extensionality, and the tactic `ext x` applies it: it turns
+`A = B` into `x ∈ A ↔ x ∈ B` for an arbitrary `x`. Here is the proof the
+previous chapter left unfinished:
 
 ```g17 import=Grace.Cumulus.Set
 theorem inclusion.antisymmetric (A B : Set)
