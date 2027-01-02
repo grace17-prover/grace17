@@ -536,14 +536,17 @@ theorem solution.ack_succ_zero (m : Nat)
   shows ack(m + 1, 0) = ack(m, 1)
 proof
   have step := ack.equation at m + 1, 0
-  simp at step
+  have nonzero : m + 1 ≠ 0 by arith
+  have back : m + 1 - 1 = m by arith
+  simp [nonzero, back] at step
   exact step
 ```
 
 `ack.equation` is the defining equation at (m + 1, 0). `unfold ack` would
 open the `ack` on the right-hand side too, so the proof instantiates the
-equation on the left only. `simp` knows that m + 1 ≠ 0 and 0 = 0, takes the
-second branch, and simplifies m + 1 − 1 to m.
+equation on the left only. `arith` proves m + 1 ≠ 0 and m + 1 − 1 = m; with
+`nonzero`, `simp` takes the second branch of the definition (0 = 0 it sees
+itself), and with `back` it turns ack(m + 1 − 1, 1) into ack(m, 1).
 
 ```g17 import=Grace.Cumulus.Cardinal
 theorem solution.naturals_not_equipotent
