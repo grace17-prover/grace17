@@ -62,7 +62,7 @@ export function elaborateTheorem(kernel: Kernel, block: readonly SourceLine[], s
     !line.text.startsWith("specialize ") &&
     !line.text.startsWith("intro") && !line.text.startsWith("by_contra ") && !line.text.startsWith("by_cases ") && !line.text.startsWith("obtain ") && !line.text.startsWith("unfold ") &&
     !line.text.startsWith("ext ") && !line.text.startsWith("try ") && !line.text.startsWith("all_goals ") && !line.text.includes("<;>") &&
-    !line.text.startsWith("simp") && !line.text.startsWith("ring") && !line.text.startsWith("linear_combination ") && !line.text.startsWith("rewrite ") && !line.text.startsWith("rw ") && !line.text.startsWith("rwa ") &&
+    !line.text.startsWith("simp") && !line.text.startsWith("ring") && !line.text.startsWith("linear_combination ") && !/^wu(?:\s|$)/u.test(line.text) && !line.text.startsWith("rewrite ") && !line.text.startsWith("rw ") && !line.text.startsWith("rwa ") &&
     !line.text.startsWith("cases ") && !line.text.startsWith("rcases ") && !line.text.startsWith("clear ") &&
     !line.text.startsWith("rename ") && !line.text.startsWith("revert ") && !line.text.startsWith("symm at ") && !line.text.startsWith("set ") && !line.text.startsWith("change ") &&
     !/^(?:cc|congruence)\s*\[/u.test(line.text) &&
@@ -1105,7 +1105,7 @@ export const STEP_KEYWORD_START = new RegExp("^(?:" + [
   "intros", "symm", "settle", "have", "calc", "simp", "simpa", "ring", "ring_nf", "field", "linarith", "nlinarith", "omega", "arith", "tauto", "cc",
   "congruence", "left", "right", "constructor", "split", "assumption", "contradiction", "exfalso", "by_contra", "by_cases",
   "reflexivity", "rfl", "compute", "decide", "sorry", "cases", "rcases", "clear", "rename", "revert", "set", "induction", "ext",
-  "linear_combination", "change", "try", "all_goals", "positivity", "typecheck", "synthesize", "exact\\?", "apply\\?", "rw\\?",
+  "linear_combination", "wu", "change", "try", "all_goals", "positivity", "typecheck", "synthesize", "exact\\?", "apply\\?", "rw\\?",
 ].join("|") + ")(?:\\s|$)", "u");
 
 /** `have h : P` and `have h : P by` own the indented block beneath them. */

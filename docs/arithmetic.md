@@ -10,6 +10,7 @@ them does yet. Every example on the page is checked.
 |---|---|---|
 | an identity, `(x + 1)(x − 1) = x² − 1` | any commutative ring | `ring` |
 | an equation that is a sum of multiples of hypotheses | any commutative ring | `linear_combination` |
+| an equation that follows from hypotheses where some quantity is nonzero, with the multiples to be found | ℝ, or a field in scope | `wu` |
 | a linear inequality or equation from others | ℝ, ℚ, ℤ | `linarith` |
 | a linear fact over the integers or naturals, with cases | ℤ, ℕ | `omega` |
 | that a real expression is positive, nonnegative, or nonzero | ℝ | `positivity` |
@@ -81,6 +82,35 @@ proof
 
 What is left after subtracting the combination from the goal must be an
 identity. The coefficients can be any terms of the ring, not only numerals.
+
+## `wu`: finding the combination
+
+When the multiples are polynomials you would rather not work out, or the
+equation follows only where some quantity is nonzero, `wu` finds them. It
+is Wu's method, from the geometry theorem proving of Wen-Tsün Wu, who
+built on J. F. Ritt's characteristic sets: it triangulates the equations in
+context by pseudo-division, as Gaussian elimination does, and pseudo-divides
+the goal by the result. Here u · (p − q) is `first` minus `second`, and
+`nonzero` cancels u:
+
+```g17 import=Grace.Cumulus.Real
+theorem cancel (u v p q : Real)
+  requires first : u * p = v
+  requires second : u * q = v
+  requires nonzero : u ≠ 0
+  shows p = q
+proof
+  wu
+```
+
+The identity is checked by `ring`, as a `linear_combination` is; only the
+search is new. The quantities cancelled along the way are the
+*non-degeneracy conditions*. A local fact `a ≠ b` discharges one; without
+`nonzero` above, `wu` leaves the goal `u ≠ 0` for you to prove. In
+geometry the conditions are the side conditions a paper statement leaves
+implicit, such as the three vertices of a triangle not being collinear,
+and `wu (nondegenerate := [triangle])` names the fact that meets them. The
+tactic reference describes the options.
 
 ## `linarith`: linear inequalities
 

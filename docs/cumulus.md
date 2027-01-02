@@ -86,7 +86,7 @@ that opens it in the Workbench.
 - **Real analysis:** [CumulusStarter](../examples/CumulusStarter.g17) (finite sums, geometric and telescoping series, integrals).
 - **Algebra:** [QuotientRingStarter](../examples/QuotientRingStarter.g17) (quotient rings and domains); [QuotientFieldStarter](../examples/QuotientFieldStarter.g17) (quotient fields); [PrimeIdealStarter](../examples/PrimeIdealStarter.g17) (prime and maximal ideals); [FirstIsomorphismStarter](../examples/FirstIsomorphismStarter.g17) (the first isomorphism theorem); [ImageRingStarter](../examples/ImageRingStarter.g17) (images and isomorphisms); [IdealCorrespondenceStarter](../examples/IdealCorrespondenceStarter.g17) (the ideal correspondence); [PrimeCorrespondenceStarter](../examples/PrimeCorrespondenceStarter.g17) (prime ideals under surjections); [PolynomialStarter](../examples/PolynomialStarter.g17) (monomials and coefficients).
 - **Linear algebra:** [LinearAlgebraStarter](../examples/LinearAlgebraStarter.g17) (dot products and matrices); [CauchySchwarzStarter](../examples/CauchySchwarzStarter.g17) (Cauchy–Schwarz); [ProjectionStarter](../examples/ProjectionStarter.g17) (orthogonal projection); [OrthogonalizationStarter](../examples/OrthogonalizationStarter.g17) (Gram–Schmidt steps).
-- **Geometry:** [GeometryStarter](../examples/GeometryStarter.g17) (base angles, Thales, midsegments, medians); [EuclideanDistance](../examples/EuclideanDistance.g17) (the triangle inequality, the law of cosines); [PythagorasStarter](../examples/PythagorasStarter.g17) (the Pythagorean theorem).
+- **Geometry:** [GeometryStarter](../examples/GeometryStarter.g17) (base angles, Thales, midsegments, medians); [EuclideanDistance](../examples/EuclideanDistance.g17) (the triangle inequality, the law of cosines); [PythagorasStarter](../examples/PythagorasStarter.g17) (the Pythagorean theorem); [WuGeometry](../examples/WuGeometry.g17) (Thales and the Euler line by Wu's method).
 - **Graph theory:** [GraphTheoryStarter](../examples/GraphTheoryStarter.g17) (simple graphs); [GraphCountingStarter](../examples/GraphCountingStarter.g17) (the handshaking lemma); [ConnectivityStarter](../examples/ConnectivityStarter.g17) (connected components); [KonigsbergStarter](../examples/KonigsbergStarter.g17) (the bridges of Königsberg); [MultigraphStarter](../examples/MultigraphStarter.g17) (multigraphs and Euler trails).
 
 The language itself is toured in [Introduction.g17](../examples/Introduction.g17),
@@ -492,6 +492,10 @@ inequality, the law of cosines, the isosceles and Thales theorems, midpoints,
 medians, centroids, circumcenters, the Euler line, Heron's formula, and the
 power of a point are stated in these terms. Public theorems use geometric
 lemmas; the coordinate identities behind them stay in a helper layer.
+The coordinate identities themselves need not be found by hand: `wu`
+proves an equation from the coordinate equations in context by Wu's method
+and returns the non-degeneracy conditions, such as a triangle's vertices
+not being collinear, as goals ([tactic reference](tactics.md#wu)).
 
 `Grace.Cumulus.Geometry.Construction` holds the constructions with
 straightedge and compass: the constructible real numbers as the least
