@@ -162,8 +162,9 @@ organized by tactic and by feature; this book is organized by mathematics.
 
 ## Chapters
 
-1. [Statements and proofs](math-statements.md): how a theorem is written,
-   checked, and read, and the loop of writing a proof against the goals
+1. [Statements and proofs](math-statements.md): how a conjecture is
+   stated, proved step by step against its goals, and checked, with a
+   comparison for users of Lean, Isabelle and ACL2
 2. [Sets and Functions](math-sets.md): inclusion, equality by
    extensionality, unions, intersections, families, and power sets;
    functions as sets of pairs, lambdas, composition, injections, and
