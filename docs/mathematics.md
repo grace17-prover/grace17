@@ -17,6 +17,13 @@ opens in the Workbench, so you can explore it interactively: step through
 the proof and watch the goals change, modify a step and see what the kernel
 says, and extend the example with your own theorems as you learn.
 
+This is an early draft, and it grows with Grace17: chapters are added and
+revised as the library and the language improve. I would love your
+feedback, whether it is a passage that confused you, a proof that could
+read better, an error, or a theorem you wish were here. You can tell me on
+the [Grace17 Zulip](https://grace17.zulipchat.com) or in an issue on
+[GitHub](https://github.com/grace17-prover/grace17/issues).
+
 ## Why a universe of sets
 
 Set theory gives mathematics a singular ontology: every object lives in one
