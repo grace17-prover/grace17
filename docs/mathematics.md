@@ -42,7 +42,9 @@ applications of them close the book: in chapter 21 one of them is the
 hyperreal line of calculus with infinitesimals, and in chapter 22 they
 carry a theorem about finite fields all the way to the complex numbers:
 a polynomial map from ℂⁿ to itself that is injective is also surjective.
-That is the Ax–Grothendieck theorem, and the book ends with it.
+That is the Ax–Grothendieck theorem, and the book culminates in a proof of
+it, built on ultrafilters, ultraproducts and Łoś's theorem: counting in
+finite fields, carried by logic to the complex numbers.
 
 **Before you begin.** The [Introduction](math-introduction.md) tells the
 rest of the story: why I am building Grace17, its place among the other
