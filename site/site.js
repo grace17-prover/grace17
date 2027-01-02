@@ -17,8 +17,10 @@ for (const link of document.querySelectorAll(".site-nav a, .sidebar a")) {
   const target = new URL(link.getAttribute("href"), here);
   if (target.pathname === here.pathname || target.pathname + "index.html" === here.pathname) link.setAttribute("aria-current", "page");
 }
+// A current page inside a folded sidebar group opens the group.
+for (const link of document.querySelectorAll('.sidebar details.sidebar-group a[aria-current="page"]')) link.closest("details").open = true;
 // Collapse the documentation sidebar on narrow screens; it is a toggle there.
-const sidebarDetails = document.querySelector(".sidebar details");
+const sidebarDetails = document.querySelector(".sidebar > details");
 if (sidebarDetails && window.matchMedia("(max-width: 860px)").matches) sidebarDetails.open = false;
 // The sidebar keeps its scroll position from page to page within a visit,
 // and on a fresh visit it scrolls so that the current page's entry is in
@@ -34,7 +36,9 @@ const headerHeight = () => {
 headerHeight();
 window.addEventListener("resize", headerHeight);
 if (sidebarDetails) {
-  const key = "grace17.sidebarScroll";
+  // One remembered offset per sidebar mode (docs or book), as the inline
+  // restore script after the sidebar reads it.
+  const key = `grace17.sidebarScroll.${sidebarDetails.closest(".sidebar").dataset.mode ?? "docs"}`;
   let saved = null;
   try { saved = sessionStorage.getItem(key); } catch { /* storage unavailable */ }
   const current = sidebarDetails.querySelector('a[aria-current="page"]');

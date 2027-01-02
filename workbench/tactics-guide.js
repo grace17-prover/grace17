@@ -414,29 +414,41 @@ function escapeHighlightText(text) {
 }
 
 export function highlightGrace17(source) {
-  const token = /(--[^\n]*|"(?:\\.|[^"\\])*"|\b[A-Za-z_][A-Za-z0-9_]*(?:\?)?|\b\d+\b|:=|=>|←|→|↔|∧|∨|¬|∀|∃|∈|∉|⊆|≤|≥|≠|=|\+|\*|%|\||⟨|⟩|∅|⊥|𝒫|⋃|∫|∏|√|∪|∩|∖|×|⊎|≃|↦|⧸)/gu;
+  const token = /(--[^\n]*|"(?:\\.|[^"\\])*"|(?<![\p{L}\p{N}_'′])(?!𝒫)[\p{L}_][\p{L}\p{N}_'′₀-₉]*(?:\?)?|\b\d+\b|:=|=>|←|→|↔|∧|∨|¬|∀|∃|∈|∉|⊆|≤|≥|≠|=|\+|\*|%|\||⟨|⟩|∅|⊥|𝒫|⋃|∫|∏|√|∪|∩|∖|×|⊎|≃|↦|⧸)/gu;
   let html = "";
   let at = 0;
   for (const match of source.matchAll(token)) {
     html += escapeHighlightText(source.slice(at, match.index));
     const value = match[0];
     let kind = "operator";
+    // A name starts with a letter (ωOrdinal, x₁); 𝒫 is a letter to Unicode
+    // but the powerset operator here.
+    const isWord = /^[\p{L}_]/u.test(value) && value !== "𝒫";
     if (value.startsWith("--")) kind = "comment";
     else if (value.startsWith('"')) kind = "string";
     else if (/^\d+$/.test(value)) kind = "number";
     // A word after a dot is a qualified name's segment (natural.induction,
     // Zorn.theorem), never a keyword, tactic, or type.
-    else if (/^[A-Za-z_]/.test(value) && source[match.index - 1] === ".") kind = "name";
+    else if (isWord && source[match.index - 1] === ".") kind = "name";
     // On a module or import line every word after the keyword is a module
     // name segment (import Nat names a module, not the type).
-    else if (/^[A-Za-z_]/.test(value) && /^\s*(?:module|import)\s/.test(source.slice(source.lastIndexOf("\n", match.index - 1) + 1, match.index))) kind = "name";
+    else if (isWord && /^\s*(?:module|import)\s/.test(source.slice(source.lastIndexOf("\n", match.index - 1) + 1, match.index))) kind = "name";
     else if (connectiveWords.has(value)) kind = "connective";
+    // `self` is a keyword only as a datatype field's type, `(tail : self)`;
+    // elsewhere it names a fact or a variable.
+    else if (value === "self" && !/:\s*$/.test(source.slice(source.lastIndexOf("\n", match.index - 1) + 1, match.index))) kind = "name";
     else if (declarationWords.has(value)) kind = "keyword";
-    else if (tacticWords.has(value.replace(/\?$/, ""))) kind = "tactic";
+    // A tactic word is a tactic only where a tactic step starts: first on its
+    // line (after a bullet), or after `by`, `;`, `<;>`, `=>`, a `first`
+    // alternative, or a combinator. Elsewhere it is a name, such as a fact
+    // called ring in `with ring, system`, or the head of ring.foo.
+    else if (tacticWords.has(value.replace(/\?$/, "")) && source[match.index + value.length] !== "."
+      && /(?:^|\n)\s*(?:[.·]\s*)?$|(?:\bby|;|=>|\||\btry|\brepeat|\ball_goals|\bany_goals|\bfirst|\bfocus|\bthen|\belse)\s*$/u
+        .test(source.slice(source.lastIndexOf("\n", match.index - 1) + 1, match.index))) kind = "tactic";
     // The one-letter carriers R, N, and Q are types only as annotations,
     // after a colon; elsewhere a bare R is a variable (`(A R C b : Set)`).
     else if (typeWords.has(value) && (value.length > 1 || /:\s*$/.test(source.slice(source.lastIndexOf("\n", match.index - 1) + 1, match.index)))) kind = "type";
-    if (kind === "name" || (/^[A-Za-z_]/.test(value) && kind === "operator")) {
+    if (kind === "name" || (isWord && kind === "operator")) {
       html += escapeHighlightText(value);
       at = match.index + value.length;
       continue;

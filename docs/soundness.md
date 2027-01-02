@@ -7,6 +7,8 @@ semantics is a research goal, and the path toward it is at the end.
 
 ## What is trusted
 
+![A small trusted core of proof rules, axioms, definition checks, the ground evaluator, and canonical decoding, surrounded by large untrusted layers.](images/book/appB-trust.svg "The trusted base is the small core; everything around it is checked or untrusted, and three independent checkers reimplement the core.")
+
 Four layers are inside the trusted boundary:
 
 1. the named-AST natural-deduction checker and the environment-event
@@ -29,6 +31,8 @@ conditions, rejects forward theorem references, and authenticates both the
 proof tape and its environment.
 
 ## Independent checkers
+
+![A .g17 source file is elaborated by untrusted tactics into kernel steps, checked by the kernel, exported as G17M and G17C, and replayed by independent checkers in Python, OCaml, and Rust.](images/book/appB-pipeline.svg "From source to independent replay. Only the kernel and the checkers, which build the foundation themselves, are trusted.")
 
 Four implementations check the same certificates:
 

@@ -40,7 +40,7 @@ questioning it, and building the tools that make that understanding possible.
 
 Formal proof is an essential component of trust in this new world, and it would
 be a fine thing if new discoveries were formalized in both type theory and set
-theory, each foundation illuminating the other. For that to happen, set theory
+theory, each illuminating the other. For that to happen, set theory
 needs a modern, efficient, mainstream prover, and that is what Grace17 aims to
 be: a system beautiful and powerful enough that set-theoretic formalization
 becomes standard practice.
@@ -764,6 +764,10 @@ Calculus, the Fundamental Theorem of Algebra, Brouwer's fixed point theorem,
 Nash equilibria for finite games, and a concrete weak Nullstellensatz, and it
 is growing rapidly. The checked source and the axiom audits give the precise
 statements and assumptions.
+
+To learn by subject, read [Mathematics in Grace17](mathematics.md), the book
+that teaches proving in Grace17 one area of mathematics at a time, with
+exercises and solutions. Other places to go from here:
 
 - [The Set Theory Game](../workbench/game.html): a guided path from membership to uncountable sets, each level a checked theorem.
 - [Top 100 catalogue](top-100.md): informal statements, formal statements, and proof links.

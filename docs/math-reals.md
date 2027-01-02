@@ -34,8 +34,8 @@ proof
   ring
 ```
 
-and a variable is nonzero when a fact says so. `field` is the same tactic
-under the name a reader coming from Lean looks for:
+and a variable is nonzero when a fact says so. `field` is the same tactic,
+under a name that Lean users know from `field_simp`:
 
 ```g17 import=Grace.Cumulus.Real
 theorem square_plus_inverse (x : Real)
@@ -45,12 +45,20 @@ proof
   field
 ```
 
+Division in Cumulus is total, and `x / 0` is `0`, as chapter 4 explains
+under *Where the numbers live*. No tactic relies on that convention to
+clear a denominator.
+
 *Try it.* Delete the line `requires x ≠ 0` and step onto `field`. The error
-says that `ring could not prove x ^ 2 ≠ 0, x ≠ 0, so it does not clear that
-division`: `field` never assumes a denominator is nonzero, it asks for the
-fact. Then change
-the first example's right side to `x ^ 2 + y ^ 2`: `ring` reports that the
-two sides have different normal forms.
+says:
+
+```text
+ring could not prove x ^ 2 ≠ 0, x ≠ 0, so it does not clear that division
+```
+
+`field` never assumes a denominator is nonzero; it asks for the fact. Then
+change the first example's right side to `x ^ 2 + y ^ 2`: `ring` reports
+that the two sides have different normal forms.
 
 ## Linear inequalities
 
@@ -111,7 +119,8 @@ before it compares them, so `square` says `0 ≤ x ^ 2 - 2 * x * y + y ^ 2`,
 which is the goal rearranged. The idea of the proof is the choice of the
 square; the algebra is the tactic's.
 
-`nlinarith` is `linarith` that also multiplies the hypotheses in pairs. It
+`nlinarith`, met in chapter 3, is `linarith` with the products of the
+comparisons in context, taken in pairs, the negated goal among them. It
 proves that the product of two nonnegative bounds is bounded by the product
 of the bounds, and that a number strictly between 0 and 1 exceeds its
 square:
@@ -142,13 +151,15 @@ answers that it found no derivation, because nothing in context relates
 well, since the square of `x - y` is not among the products it forms. The
 square has to come from you, and
 `nlinarith [realMulValue.square_nonnegative at x - y]` passes it in one
-line.
+line. `realMulValue` is the library's name for real multiplication, and
+`realMulValue.square_nonnegative` is its law `0 ≤ t * t`; a library search
+such as `g17 search 'name:square_nonnegative'` finds it.
 
 ## Calculations
 
 A chain of equalities and inequalities is written with `calc`, as on paper.
-Each line proves one step, and `_` stands for the right side of the line
-above. Here is the inequality between the arithmetic and geometric means in
+Each line proves one step, and `_` stands for the right side of the previous
+line. Here is the inequality between the arithmetic and geometric means in
 the form `4xy ≤ (x + y)²`:
 
 ```g17 import=Grace.Cumulus.Real
@@ -251,7 +262,7 @@ proof
 
 The characterization is also how to compute with roots. `sqrt.unique` says
 that a nonnegative `t` with `t * t = x` is `√x`, so to show that
-`√(4x) = 2√x` I show that `2√x` is nonnegative and squares to `4x`:
+`√(4x) = 2√x` you show that `2√x` is nonnegative and squares to `4x`:
 
 ```g17 import=Grace.Cumulus.Real
 theorem root_of_four_times (x : Real)
@@ -272,8 +283,9 @@ proof
 `linear_combination 4 * square` proves the equation `product` by checking
 that it is four times `square` rearranged, the way one says "multiply by
 four". The line `inDomain` states that `4 * x` is in the domain of `√`,
-which `sqrt.unique` asks for. This is the one step that a paper proof leaves
-silent.
+which `sqrt.unique` asks for. It is not passed by name: a premise not
+listed after `with` is taken from the facts in context, and `inDomain` puts
+it there. This is the one step that a paper proof leaves silent.
 
 The inequality between the arithmetic and geometric means is in the
 library in its original form, and `exact?` finds it:
@@ -287,10 +299,26 @@ proof
   exact sqrt.le_mean
 ```
 
+![A semicircle on a diameter split into a teal part x and a blue part y; a red perpendicular rises from the split point to the arc, labelled √(xy), and a yellow radius rises from the centre, labelled (x + y)/2, taller than the red segment](images/book/ch5-reals.svg "The inequality between the means in a semicircle. The half-chord over the split point has length √(xy), and it is never longer than the radius (x + y)/2.")
+
 *Try it.* Replace the proof by `exact?` and read the suggestion. Then open
 the library's proof of `sqrt.le_mean` (in `Grace.Cumulus.Real.MeanInequality`)
-and compare it with `four_products` above: the square of the mean exceeds
-the product by the square of half the difference.
+and compare it with `four_products`, in the section on calculations: the
+square of the mean exceeds the product by the square of half the
+difference.
+
+## A look ahead: the complex numbers
+
+The complex numbers are built on ℝ in the same spirit: in
+`Grace.Cumulus.Complex`, ℂ is the set ℝ × ℝ of pairs of reals, with complex
+addition and multiplication defined on the pairs, and the library proves
+that it is a field. It also proves the fundamental theorem of algebra,
+`complexes.fundamental_theorem_of_algebra`: every nonconstant monic
+polynomial with complex coefficients has a root in ℂ, so ℂ is algebraically
+closed, `complexes.algebraically_closed`.
+[Complex Analysis](math-complex.md) (17) develops ℂ and proves that theorem,
+and the book uses it again at the very end: chapter 22 carries a theorem about
+finite fields to ℂ, and algebraic closure is what lets it arrive.
 
 ## Exercises
 

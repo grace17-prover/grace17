@@ -1,13 +1,13 @@
 # Elementary number theory
 
-*Chapter 8 of [Mathematics in Grace17](mathematics.md).*
+*Chapter 11 of [Mathematics in Grace17](mathematics.md).*
 
 Number theory starts from divisibility, and its first theorems are about
 the greatest common divisor, primes, and remainders. The library proves the
 classical ones: Bézout's identity, Euclid's lemma, the fundamental theorem
 of arithmetic, the Chinese remainder theorem, and the theorems of Fermat
 and Wilson. This chapter shows how to use them as a number theorist does,
-combining them into short arguments of my own.
+combining them into short arguments of your own.
 
 ## Divisibility
 
@@ -74,6 +74,8 @@ proof
   compute
 ```
 
+![A 30 by 18 rectangle cut into a square of side 18, a square of side 12, and two red squares of side 6, beside the steps 30 = 1 · 18 + 12, 18 = 1 · 12 + 6, 12 = 2 · 6 and the result gcd(30, 18) = 6](images/book/ch8-numbers.svg "Euclid's algorithm as cutting squares. Cutting the largest square from the rectangle at each step leaves squares of side 6 that tile what remains, so gcd(30, 18) = gcd(18, 12) = 6.")
+
 Its characterizing laws are that it divides both arguments,
 `gcd.divides_left` and `gcd.divides_right`, and that every common divisor
 divides it:
@@ -97,7 +99,9 @@ them itself. Then change the statement of `gcd.example` to
 Bézout's identity writes the gcd as an integer combination of the two
 numbers. The integer version, `integerGCD(a, b)`, is the gcd of the
 absolute values, a natural number, so the identity casts it into ℤ with
-`integerOfNat`:
+`integerOfNat` (chapter 4, *Where the numbers live*). The statement is
+written as the library states it, `∃ u, Integer(u) ∧ …`; `∃ u ∈ ℤ, …` says
+the same, since `Integer(u)` is defined as `u ∈ ℤ`:
 
 ```g17 import=Grace.Cumulus.NumberTheory.Coprime
 theorem bezout (a b : Integer)
@@ -239,7 +243,7 @@ for coprime moduli any two residues are achieved together,
 `ChineseRemainder.exists`, and that the solution is unique modulo the
 product, `ChineseRemainder.unique`.
 
-To apply it to `3` and `5`, I need them coprime. A Bézout identity is a
+To apply it to `3` and `5`, you need them coprime. A Bézout identity is a
 certificate of coprimality, `IntegerCoprime.of_bezout`, and
 `2 * 3 + (-1) * 5 = 1` is one. A numeral that should be an integer is
 written with its ring, `(3:Z)`, where nothing else says so; in
@@ -254,7 +258,9 @@ proof
   exact ChineseRemainder.exists with coprime
 ```
 
-The theorem promises a solution; a reader who knows one can check it
+The theorem promises a solution but does not name one: a proof of an
+existential statement is a derivation, not a program, so there is nothing
+for `compute` to run. A reader who knows a solution can check it
 directly. `8` leaves remainder `2` on division by `3` and `3` on division by
 `5`:
 
@@ -297,32 +303,11 @@ theorem) and `wilson.theorem`, and Wilson's converse too:
 `((n - 1)! + 1) % n = 0`.
 
 Fermat's theorem is often stated as `a ^ p ≡ a (mod p)`, for every `a`.
-The library writes congruence modulo `n` on the naturals the same way:
-`a ≡ b (mod n)` stands for `CongruentMod(a, b, n)`, that is
-`a % n = b % n`. The same form on integers is `IntegerCongruent`, and the
-sort of the operands decides which is meant. `CongruentMod.fermat_pow` is
-this form of the theorem:
-
-```g17 import=Grace.Cumulus.NumberTheory.ModularMore
-theorem fermat.congruence (a p : Nat)
-  requires prime : Prime(p)
-  shows a ^ p ≡ a (mod p)
-proof
-  exact CongruentMod.fermat_pow with prime
-
-theorem fermat.congruence_seven
-  shows 3 ^ 7 ≡ 3 (mod 7)
-proof
-  unfold CongruentMod
-  compute
-```
-
-`unfold CongruentMod` turns the congruence into the equation of remainders
-`3 ^ 7 % 7 = 3 % 7`, which `compute` evaluates.
-
-For `a` not divisible by `p` the congruence follows from the first form of
-the theorem: `a ^ p = a * a ^ (p - 1)`, and the remainder of a product is
-the remainder of the product of the remainders, `mod.mul`:
+For `a` not divisible by `p`, that form follows from the first one, and the
+derivation is a good exercise in remainders. On paper:
+`a ^ p = a * a ^ (p - 1)`, the remainder of a product is the remainder of
+the product of the remainders, `mod.mul`, and the remainder of
+`a ^ (p - 1)` is `1`:
 
 ```g17 import=Grace.Cumulus.NumberTheory.Euler,Grace.Cumulus.Nat.SubtractionLemmas
 theorem fermat.power (a p : Nat)
@@ -349,6 +334,30 @@ remainder twice changes nothing.
 *Try it.* Step through the `rw` list one rule at a time and watch the
 goal. Then use `rw?` at the point where the goal is `a % p * 1 % p = a % p`
 and see which rewrites it proposes.
+
+The library proves the congruence form for every `a`, divisible by `p` or
+not. It writes congruence modulo `n` on the naturals as on paper:
+`a ≡ b (mod n)` stands for `CongruentMod(a, b, n)`, that is
+`a % n = b % n`. The same form on integers is `IntegerCongruent`, and the
+sort of the operands decides which is meant. `CongruentMod.fermat_pow` is
+this form of the theorem:
+
+```g17 import=Grace.Cumulus.NumberTheory.ModularMore
+theorem fermat.congruence (a p : Nat)
+  requires prime : Prime(p)
+  shows a ^ p ≡ a (mod p)
+proof
+  exact CongruentMod.fermat_pow with prime
+
+theorem fermat.congruence_seven
+  shows 3 ^ 7 ≡ 3 (mod 7)
+proof
+  unfold CongruentMod
+  compute
+```
+
+`unfold CongruentMod` turns the congruence into the equation of remainders
+`3 ^ 7 % 7 = 3 % 7`, which `compute` evaluates.
 
 ## Exercises
 
@@ -415,6 +424,19 @@ proof
   exact ChineseRemainder.exists with coprime
 ```
 
-The certificate is `(-2) * 4 + 1 * 9 = 1`. A direct solution is `29`.
+The certificate is `(-2) * 4 + 1 * 9 = 1`. A direct solution is `29`, and
+it can be checked as `crt.eight` was: `4 * 7 = 29 - 1` and
+`9 * 3 = 29 - 2`.
 
-Previous: [Functions and cardinality](math-functions.md).
+```g17 import=Grace.Cumulus.NumberTheory.ChineseRemainder
+theorem solution.crt_direct
+  shows ∃ x, Integer(x) ∧ x ≡ 1 (mod 4) ∧ x ≡ 2 (mod 9)
+proof
+  refine ⟨(29:Z), (by typecheck), ?_, ?_⟩
+  . witness (7:Z)
+    ring
+  . witness (3:Z)
+    ring
+```
+
+Previous: [Cardinality](math-functions.md). Next: [Counting and Combinatorics](math-combinatorics.md).

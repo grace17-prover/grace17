@@ -16,11 +16,16 @@ thread, and a stream per subject keeps library discussions findable later.
 Introduce yourself, ask how to prove something, show a development, or propose
 a change to Cumulus.
 
-## Swag
+## Support Grace17
 
-Grace17 swag is at
-[grace17-shop.fourthwall.com](https://grace17-shop.fourthwall.com/). Every
-purchase helps support the project.
+<img src="images/epsilon-sticker.svg" alt="The Grace17 epsilon sticker: a disk of horizontal stripes in which the membership sign ∈ appears where the stripes shift by half a period" width="160" align="right">
+
+Grace17 is free and open source, and one way to support it is to buy
+something from the
+[Grace17 shop](https://grace17-shop.fourthwall.com/): stickers, mugs,
+shirts, caps, and posters. Every purchase helps fund the project. The
+striped ∈ of the epsilon sticker is also the circle on the cover of
+[Mathematics in Grace17](mathematics.md).
 
 ## GitHub
 
