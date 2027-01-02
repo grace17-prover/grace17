@@ -308,8 +308,10 @@ theorem ACF0.transfer (σ K K' : Set)
 ```
 
 The library proves completeness by quantifier elimination, with the Muchnik
-method (Passmore variant). It follows my thesis, which worked out details
-that Muchnik's paper left open. A quantifier-free formula in one variable x
+method (Passmore variant). It follows my PhD thesis,
+[*Combined Decision Procedures for Nonlinear Arithmetics, Real and Complex*](https://www.cl.cam.ac.uk/~gp351/passmore-phd-thesis.pdf)
+(University of Edinburgh, 2011), §2.1.3, which worked out details that
+Muchnik's paper left open. A quantifier-free formula in one variable x
 speaks about the roots of finitely many polynomials in x. The Muchnik method
 closes these polynomials under derivative, tail, and pseudo-remainder, and
 records, in a *root diagram*, which of them vanish at each root and at one
