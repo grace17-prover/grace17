@@ -40,8 +40,9 @@ carries one into the other, and chapter 4 shows exactly which. The
 ultraproducts of chapter 20 are sets like any other, and two independent
 applications of them close the book: in chapter 21 one of them is the
 hyperreal line of calculus with infinitesimals, and in chapter 22 they
-carry a theorem about finite fields all the way to the complex numbers.
-That is Ax–Grothendieck, and it is where the book is headed.
+carry a theorem about finite fields all the way to the complex numbers:
+a polynomial map from ℂⁿ to itself that is injective is also surjective.
+That is the Ax–Grothendieck theorem, and the book ends with it.
 
 **Before you begin.** The [Introduction](math-introduction.md) tells the
 rest of the story: why I am building Grace17, its place among the other
