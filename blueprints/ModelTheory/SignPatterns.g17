@@ -1,0 +1,252 @@
+-- The sign patterns of a Muchnik set of parametric polynomials over a real
+-- closed field: the signs of its members at a point. Each gap between
+-- consecutive roots records the signs at its two ends and inside it; these
+-- local diagrams are determined by the signs of the constant members,
+-- adding one polynomial of largest degree at a time [Passmore 2011, proof
+-- of Lemma 2.2.17]. So the patterns realized in two real closed fields
+-- agree when their constants do, which is the semantic core of quantifier
+-- elimination for real closed fields, by the Muchnik method (Passmore
+-- variant) [Passmore 2011, §2.2.3].
+-- Part of the ModelTheory blueprint.
+-- Planned home: Logic/RealClosed/SignPatterns.
+-- Copyright (c) 2026 Grant Passmore.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module ModelTheory.SignPatterns
+import RealClosedPolynomials
+import Grace.Cumulus.Logic.Muchnik
+
+-- Signs as the naturals 0 (zero), 1 (positive) and 2 (negative).
+def zeroSign : Set := 0
+def positiveSign : Set := 1
+def negativeSign : Set := 2
+
+def signOf (R lt a : Set) : Set :=
+  if a = Ring.zero(R) then zeroSign else if relates(lt, Ring.zero(R), a) then positiveSign else negativeSign
+
+def signMul (a b : Set) : Set :=
+  if a = zeroSign then zeroSign else if b = zeroSign then zeroSign else if a = b then positiveSign else negativeSign
+
+def signPow (a : Set, k : Nat) → Set
+  | a, zero => positiveSign
+  | a, succ(j) => signMul(a, signPow(a, j))
+
+-- The signs of the members of N at ξ.
+def column (R lt s N ξ : Set) : Set := {(q, signOf(R, lt, evalPoly(R, lt, s, q, ξ))) | q ∈ N}
+
+-- q vanishes everywhere.
+predicate Flat (R lt s q : Set) := ∀ ξ ∈ Ring.carrier(R), evalPoly(R, lt, s, q, ξ) = Ring.zero(R)
+
+-- The roots of the members of N that do not vanish everywhere.
+def rootsOf (R lt s N : Set) : Set :=
+  {ξ ∈ Ring.carrier(R) | ∃ q ∈ N, ¬Flat(R, lt, s, q) ∧ evalPoly(R, lt, s, q, ξ) = Ring.zero(R)}
+
+section Signs
+variable (R lt : Set)
+hypothesis ordered : OrderedField(R, lt)
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+
+theorem signOf.zero (a : Set)
+  requires zero : a = K[0]
+  shows signOf(R, lt, a) = zeroSign
+proof
+  unfold signOf
+  simp [zero]
+
+theorem signOf.positive (a : Set)
+  requires positive : relates(lt, K[0], a)
+  shows signOf(R, lt, a) = positiveSign
+proof
+  have zeroIn : K[0] ∈ K by typecheck
+  have nonzero : a ≠ K[0]
+    intro same
+    rw same at positive
+    exact (OrderedField.irreflexive with ordered, zeroIn) with positive
+  unfold signOf
+  simp [nonzero, positive]
+
+theorem signOf.negative (a : Set)
+  requires aIn : a ∈ K
+  requires negative : relates(lt, K[0], K[-a])
+  shows signOf(R, lt, a) = negativeSign
+proof
+  have zeroIn : K[0] ∈ K by typecheck
+  have nonzero : a ≠ K[0]
+    intro same
+    rw same at negative
+    have back : K[-0] = K[0] by ring
+    rw back at negative
+    exact (OrderedField.irreflexive with ordered, zeroIn) with negative
+  have notPositive : ¬relates(lt, K[0], a)
+    intro positive
+    exact OrderedField.not_both with ordered, aIn, positive, negative
+  unfold signOf
+  simp [nonzero, notPositive]
+
+-- The sign of a nonzero element is 1 or 2, and 0 only at zero.
+theorem signOf.cases (a : Set)
+  requires aIn : a ∈ K
+  shows (a = K[0] ∧ signOf(R, lt, a) = zeroSign) ∨ (relates(lt, K[0], a) ∧ signOf(R, lt, a) = positiveSign) ∨
+    (relates(lt, K[0], K[-a]) ∧ signOf(R, lt, a) = negativeSign)
+proof
+  cases (OrderedField.trichotomy with ordered, aIn) with zero | signed
+  . left
+    exact ⟨zero, (signOf.zero with ordered, zero)⟩
+  . right
+    cases signed with positive | negative
+    . left
+      exact ⟨positive, (signOf.positive with ordered, positive)⟩
+    . right
+      exact ⟨negative, (signOf.negative with ordered, aIn, negative)⟩
+
+theorem signOf.zero_iff (a : Set)
+  requires aIn : a ∈ K
+  shows signOf(R, lt, a) = zeroSign ↔ a = K[0]
+proof
+  constructor
+  . intro signZero
+    cases (signOf.cases with ordered, aIn) with zero | signed
+    . exact zero.left
+    . exfalso
+      cases signed with positive | negative
+      . rw positive.right at signZero
+        unfold positiveSign at signZero
+        unfold zeroSign at signZero
+        arith
+      . rw negative.right at signZero
+        unfold negativeSign at signZero
+        unfold zeroSign at signZero
+        arith
+  . intro zero
+    exact signOf.zero with ordered, zero
+
+-- Positive products have factors of the same sign.
+theorem signOf.same_of_product (a b : Set)
+  requires aIn : a ∈ K
+  requires bIn : b ∈ K
+  requires positive : relates(lt, K[0], K[a * b])
+  shows signOf(R, lt, a) = signOf(R, lt, b)
+proof
+  cases (OrderedField.product_positive with ordered, aIn, bIn, positive) with both | neither
+  . rw [(signOf.positive with ordered, both.left), (signOf.positive with ordered, both.right)]
+  . rw [(signOf.negative with ordered, aIn, neither.left), (signOf.negative with ordered, bIn, neither.right)]
+
+-- The sign of a product.
+theorem signOf.mul (a b : Set)
+  requires aIn : a ∈ K
+  requires bIn : b ∈ K
+  shows signOf(R, lt, K[a * b]) = signMul(signOf(R, lt, a), signOf(R, lt, b))
+proof
+  have productIn : K[a * b] ∈ K by typecheck
+  cases (signOf.cases with ordered, aIn) with aZero | aSigned
+  . obtain ⟨zero, sign⟩ := aZero
+    have productZero : K[a * b] = K[0]
+      rw zero
+      ring
+    rw [sign, (signOf.zero with ordered, productZero)]
+    unfold signMul
+    simp [zeroSign]
+  . cases (signOf.cases with ordered, bIn) with bZero | bSigned
+    . obtain ⟨zero, sign⟩ := bZero
+      have productZero : K[a * b] = K[0]
+        rw zero
+        ring
+      rw [sign, (signOf.zero with ordered, productZero)]
+      unfold signMul
+      by_cases aZeroSign : signOf(R, lt, a) = zeroSign
+      . simp [aZeroSign]
+      . simp [aZeroSign]
+    . cases aSigned with aPos | aNeg
+      . cases bSigned with bPos | bNeg
+        . have product := OrderedField.positive_mul with ordered, aIn, bIn, aPos.left, bPos.left
+          rw [aPos.right, bPos.right, (signOf.positive with ordered, product)]
+          unfold signMul
+          simp [zeroSign, positiveSign, negativeSign]
+        . have negIn : K[-b] ∈ K by typecheck
+          have product := OrderedField.positive_mul with ordered, aIn, negIn, aPos.left, bNeg.left
+          have same : K[a * -b] = K[-(a * b)] by ring
+          rw same at product
+          rw [aPos.right, bNeg.right, (signOf.negative with ordered, productIn, product)]
+          unfold signMul
+          simp [zeroSign, positiveSign, negativeSign]
+      . cases bSigned with bPos | bNeg
+        . have negIn : K[-a] ∈ K by typecheck
+          have product := OrderedField.positive_mul with ordered, negIn, bIn, aNeg.left, bPos.left
+          have same : K[-a * b] = K[-(a * b)] by ring
+          rw same at product
+          rw [aNeg.right, bPos.right, (signOf.negative with ordered, productIn, product)]
+          unfold signMul
+          simp [zeroSign, positiveSign, negativeSign]
+        . have negA : K[-a] ∈ K by typecheck
+          have negB : K[-b] ∈ K by typecheck
+          have product := OrderedField.positive_mul with ordered, negA, negB, aNeg.left, bNeg.left
+          have same : K[-a * -b] = K[a * b] by ring
+          rw same at product
+          rw [aNeg.right, bNeg.right, (signOf.positive with ordered, product)]
+          unfold signMul
+          simp [zeroSign, positiveSign, negativeSign]
+
+theorem signOf.power (a : Set) (k : Nat)
+  requires aIn : a ∈ K
+  shows ringPower(R, a, k) ∈ K ∧ signOf(R, lt, ringPower(R, a, k)) = signPow(signOf(R, lt, a), k)
+proof
+  induction k
+  | zero =>
+    rw [ringPower, signPow]
+    have oneIn : K[1] ∈ K by typecheck
+    refine ⟨oneIn, ?_⟩
+    exact signOf.positive with ordered, (OrderedField.one_positive with ordered)
+  | j + 1 using ih =>
+    obtain ⟨inner, innerSign⟩ := ih
+    rw [ringPower, signPow]
+    have productIn : K[a * ringPower(R, a, j)] ∈ K by typecheck
+    refine ⟨productIn, ?_⟩
+    rw [(signOf.mul with ordered, aIn, inner), innerSign]
+
+end Signs
+
+-- A nonzero sign cancels from a product of signs.
+theorem signMul.cancel (a b c : Set)
+  requires nonzero : a = positiveSign ∨ a = negativeSign
+  requires bSign : b = zeroSign ∨ b = positiveSign ∨ b = negativeSign
+  requires cSign : c = zeroSign ∨ c = positiveSign ∨ c = negativeSign
+  requires same : signMul(a, b) = signMul(a, c)
+  shows b = c
+proof
+  unfold signMul at same
+  cases nonzero with a1 | a2
+  . cases bSign with b0 | b12
+    . cases cSign with c0 | c12
+      . rw [b0, c0]
+      . cases c12 with c1 | c2
+        . simp [a1, b0, c1, zeroSign, positiveSign, negativeSign] at same
+        . simp [a1, b0, c2, zeroSign, positiveSign, negativeSign] at same
+    . cases b12 with b1 | b2
+      . cases cSign with c0 | c12
+        . simp [a1, b1, c0, zeroSign, positiveSign, negativeSign] at same
+        . cases c12 with c1 | c2
+          . rw [b1, c1]
+          . simp [a1, b1, c2, zeroSign, positiveSign, negativeSign] at same
+      . cases cSign with c0 | c12
+        . simp [a1, b2, c0, zeroSign, positiveSign, negativeSign] at same
+        . cases c12 with c1 | c2
+          . simp [a1, b2, c1, zeroSign, positiveSign, negativeSign] at same
+          . rw [b2, c2]
+  . cases bSign with b0 | b12
+    . cases cSign with c0 | c12
+      . rw [b0, c0]
+      . cases c12 with c1 | c2
+        . simp [a2, b0, c1, zeroSign, positiveSign, negativeSign] at same
+        . simp [a2, b0, c2, zeroSign, positiveSign, negativeSign] at same
+    . cases b12 with b1 | b2
+      . cases cSign with c0 | c12
+        . simp [a2, b1, c0, zeroSign, positiveSign, negativeSign] at same
+        . cases c12 with c1 | c2
+          . rw [b1, c1]
+          . simp [a2, b1, c2, zeroSign, positiveSign, negativeSign] at same
+      . cases cSign with c0 | c12
+        . simp [a2, b2, c0, zeroSign, positiveSign, negativeSign] at same
+        . cases c12 with c1 | c2
+          . simp [a2, b2, c1, zeroSign, positiveSign, negativeSign] at same
+          . rw [b2, c2]
