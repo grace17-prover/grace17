@@ -1,9 +1,12 @@
--- Tarski's theorem by Muchnik's method [Passmore 2011, §2.2.3]: the theory
--- of real closed fields admits quantifier elimination, one existential at
--- a time from the diagram lifting lemma; a quantifier-free sentence speaks
--- only of integers and is decided alike in every ordered field, so the
--- theory is complete, and a first-order statement about ordered fields
--- that holds in some real closed field, *ℝ included, holds in ℝ.
+-- Tarski's theorem by the Muchnik method (Passmore variant) [Passmore
+-- 2011, §2.2.3]: the theory of real closed fields admits quantifier
+-- elimination and is complete, and a first-order statement about ordered
+-- fields that holds in some real closed field, *ℝ included, holds in ℝ.
+-- The glue follows RootDiagrams for ACF₀ with signs in place of zeros: the
+-- signs of finitely many terms decide each formula, since under ∃x the sign
+-- columns of the Muchnik closure transfer (SignInduction), and in a
+-- sentence those terms are integers, which have the same sign in every
+-- ordered field.
 -- Part of the ModelTheory blueprint.
 -- Planned home: Logic/RealClosed/Tarski.
 -- Copyright (c) 2026 Grant Passmore.
@@ -11,71 +14,697 @@
 -- Authors: Grant Passmore
 
 module ModelTheory.Tarski
-import SignDiagrams
+import SignInduction
+import Grace.Cumulus.Logic.AlgebraicallyClosed.RootDiagrams
 import HyperrealsRealClosed
 
--- The atom saying that the term c has the given sign; a conjunction of
--- these over the constant fragment is the disjunct E(d₀) of the
--- eliminated formula.
-def signAtom (c σ : Set) : Set :=
-  if σ = Sign.zero then equalsF(c, zeroT)
-  else if σ = Sign.positive then lessF(zeroT, c) else lessF(c, zeroT)
+-- The first and second entries of an argument list.
+def headTerm (t : Term) → Set
+  | Term.var(i) => zeroT
+  | Term.app(f, args) => zeroT
+  | Term.nil => zeroT
+  | Term.cons(h, rest) => h
 
-theorem signAtom.satisfies_iff (R lt s c σ : Set)
+def secondTerm (t : Term) → Set
+  | Term.var(i) => zeroT
+  | Term.app(f, args) => zeroT
+  | Term.nil => zeroT
+  | Term.cons(h, rest) => headTerm(rest)
+
+-- The terms whose signs decide a formula over real closed fields: the
+-- differences of the sides of its equations and inequalities and, under
+-- ∃x, the coefficients of the constant members of the Muchnik closure of
+-- those terms read in x.
+def signTerms (φ : Formula) → Set
+  | Formula.eq(t, u) => {addT(t, negT(u))}
+  | Formula.rel(r, args) => {addT(secondTerm(args), negT(headTerm(args)))}
+  | Formula.neg(ψ) => signTerms(ψ)
+  | Formula.conj(ψ, χ) => signTerms(ψ) ∪ signTerms(χ)
+  | Formula.ex(x, ψ) => closureConstants(x, signTerms(ψ))
+
+predicate SignAgree (T R lt s R' lt' s' : Set) :=
+  ∀ t ∈ T, signOf(R, lt, value(orderedRingStructure(R, lt), s, t)) =
+    signOf(R', lt', value(orderedRingStructure(R', lt'), s', t))
+
+-- Agreement on T carries φ from one real closed field to another.
+predicate SignDecides (T φ : Set) :=
+  ∀ R, ∀ lt, ∀ R', ∀ lt', ∀ s, ∀ s', RealClosedField(R, lt) → RealClosedField(R', lt') →
+    s ∈ assignments(orderedRingStructure(R, lt)) → s' ∈ assignments(orderedRingStructure(R', lt')) →
+    SignAgree(T, R, lt, s, R', lt', s') →
+    orderedRingStructure(R, lt) ⊨ φ[s] → orderedRingStructure(R', lt') ⊨ φ[s']
+
+-- Counting facts, kept apart from the field context.
+theorem length.constant_pred (m : Nat)
+  requires constant : m ≤ 1
+  shows m - 1 = 0
+proof
+  omega
+
+theorem nat.split_above (a b k : Nat)
+  requires equation : a = b + k + 1
+  shows a = b + succ(k)
+proof
+  omega
+
+theorem nat.less_of_neither (a b : Nat)
+  requires different : a ≠ b
+  requires notAbove : ¬(b < a)
+  shows a < b
+proof
+  omega
+
+-- The setting of a real closed field.
+theorem rcf.setup (R lt : Set)
   requires closed : RealClosedField(R, lt)
-  requires assignment : s ∈ assignments(orderedRingStructure(R, lt))
-  requires term : c ∈ ringTerms
-  requires sign : σ ∈ signValues
-  shows orderedRingStructure(R, lt) ⊨ signAtom(c, σ)[s] ↔
-    signIn(R, lt, value(orderedRingStructure(R, lt), s, c)) = σ
+  shows OrderedField(R, lt) ∧ Field(R) ∧ lt ⊆ Ring.carrier(R) × Ring.carrier(R) ∧
+    Structure(orderedRingStructure(R, lt), orderedRingSignature) ∧
+    Structure.universe(orderedRingStructure(R, lt)) = Ring.carrier(R)
 proof
-  sorry
+  have ordered := closed.left
+  have relation := StrictLinearOrder.relation with ordered.right.left
+  unfold RelationBetween at relation
+  have field := ordered.left
+  have ring : Ring(R) by typecheck
+  have structure := orderedRingStructure.structure with ring, relation
+  obtain ⟨universe, _, _⟩ := orderedRingStructure.projections at R, lt
+  exact ⟨ordered, field, relation, structure, universe⟩
 
--- [Thm. 2.2.16] One existential quantifier in front of a quantifier-free
--- formula is eliminated: the Muchnik closure of the polynomials of φ in x
--- is listed by a Muchnik sequence, each candidate sign column on its
--- constant fragment is lifted to a diagram, and ψ is the disjunction of
--- the sign conditions of the candidates whose lifted diagram has a column
--- satisfying φ. A candidate realized by no parameters contributes a
--- contradictory disjunct, so the lifting may do anything on it.
-theorem realClosedFields.eliminate_exists (x φ : Set)
+theorem zeroAssignment.ordered (R lt : Set)
+  requires field : Field(R)
+  shows zeroAssignment(R) ∈ assignments(orderedRingStructure(R, lt))
+proof
+  obtain ⟨universe, _, _⟩ := orderedRingStructure.projections at R, lt
+  have zeroIn : Ring.zero(R) ∈ Ring.carrier(R) by typecheck
+  have function : zeroAssignment(R) : ℕ → Ring.carrier(R)
+    unfold zeroAssignment
+    typecheck
+  apply assignments.mem_iff.backward
+  rw universe
+  exact function
+
+-- The value of a term does not read the order.
+theorem value.order_free (R lt s : Set) (t : Term)
+  shows value(orderedRingStructure(R, lt), s, t) = value(orderedRingStructure(R, ∅), s, t)
+proof
+  obtain ⟨_, func, _⟩ := orderedRingStructure.projections at R, lt
+  obtain ⟨_, func0, _⟩ := orderedRingStructure.projections at R, ∅
+  induction t
+  | Term.var(i) =>
+    rw [value, value]
+  | Term.app(f, args) using ih =>
+    rw [value, value, func, func0, ih]
+  | Term.nil =>
+    rw [value, value]
+  | Term.cons(h, rest) using ihHead, ihRest =>
+    rw [value, value, ihHead, ihRest]
+
+-- 0 is a ring term.
+theorem zeroT.ring_term
+  shows zeroT ∈ ringTerms
+proof
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have variable := terms.var at orderedRingSignature, 0 with zeroNat
+  obtain ⟨zeroTerm, _⟩ := terms.builders with variable, variable
+  unfold ringTerms
+  exact zeroTerm
+
+section Order
+variable (R lt : Set)
+hypothesis ordered : OrderedField(R, lt)
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+
+-- u < v exactly when v − u is positive.
+theorem less.sign_iff (u v : Set)
+  requires uIn : u ∈ K
+  requires vIn : v ∈ K
+  shows relates(lt, u, v) ↔ signOf(R, lt, K[v + -u]) = positiveSign
+proof
+  have iff := OrderedField.less_iff with ordered, uIn, vIn
+  have same : K[v - u] = K[v + -u] by ring
+  rw same at iff
+  have differenceIn : K[v + -u] ∈ K by typecheck
+  constructor
+  . intro less
+    exact signOf.positive with ordered, (iff.forward with less)
+  . intro positive
+    apply iff.backward
+    cases (signOf.cases with ordered, differenceIn) with zero | signed
+    . exfalso
+      rw zero.right at positive
+      unfold zeroSign at positive
+      unfold positiveSign at positive
+      simp at positive
+    . cases signed with isPositive | isNegative
+      . exact isPositive.left
+      . exfalso
+        rw isNegative.right at positive
+        unfold negativeSign at positive
+        unfold positiveSign at positive
+        simp at positive
+
+-- The sign of n·1 − m·1 is read off n and m.
+theorem ringNat.difference_zero (a : Nat)
+  shows signOf(R, lt, ringNat(R, a) + -ringNat(R, a)) = zeroSign
+proof
+  have field := ordered.left
+  have aIn := ringNat.closed at R, a with field
+  have same : ringNat(R, a) + -ringNat(R, a) = K[0] by ring
+  exact signOf.zero with ordered, same
+
+theorem ringNat.difference_positive (b k : Nat)
+  shows signOf(R, lt, ringNat(R, b + succ(k)) + -ringNat(R, b)) = positiveSign
+proof
+  have field := ordered.left
+  have characteristic := OrderedField.characteristic_zero with ordered
+  obtain ⟨kIn, positive⟩ := ringNat.ordered at R, lt, k with ordered
+  have bIn := ringNat.closed at R, b with field
+  have succIn := ringNat.closed at R, succ(k) with field
+  have same : ringNat(R, b) + ringNat(R, succ(k)) + -ringNat(R, b) = ringNat(R, succ(k)) by ring
+  rw [(ringNat.add at R, b, succ(k) with field, characteristic), same]
+  exact signOf.positive with ordered, positive
+
+theorem ringNat.difference_negative (a k : Nat)
+  shows signOf(R, lt, ringNat(R, a) + -ringNat(R, a + succ(k))) = negativeSign
+proof
+  have field := ordered.left
+  have characteristic := OrderedField.characteristic_zero with ordered
+  obtain ⟨kIn, positive⟩ := ringNat.ordered at R, lt, k with ordered
+  have aIn := ringNat.closed at R, a with field
+  have succIn := ringNat.closed at R, succ(k) with field
+  have same : ringNat(R, a) + -(ringNat(R, a) + ringNat(R, succ(k))) = K[-ringNat(R, succ(k))] by ring
+  have back : K[-(-ringNat(R, succ(k)))] = ringNat(R, succ(k)) by ring
+  have negIn : K[-ringNat(R, succ(k))] ∈ K by typecheck
+  rw [(ringNat.add at R, a, succ(k) with field, characteristic), same]
+  apply signOf.negative with ordered, negIn
+  rw back
+  exact positive
+
+end Order
+
+-- So with every variable at 0 a term has the same sign in any two ordered
+-- fields.
+theorem ringTerms.sign_uniform (t R lt R' lt' : Set)
+  requires term : t ∈ ringTerms
+  requires ordered : OrderedField(R, lt)
+  requires ordered' : OrderedField(R', lt')
+  shows signOf(R, lt, value(orderedRingStructure(R, ∅), zeroAssignment(R), t)) =
+    signOf(R', lt', value(orderedRingStructure(R', ∅), zeroAssignment(R'), t))
+proof
+  have field := ordered.left
+  have field' := ordered'.left
+  have characteristic := OrderedField.characteristic_zero at R, lt with ordered
+  have characteristic' := OrderedField.characteristic_zero at R', lt' with ordered'
+  obtain ⟨a, aNat, b, bNat, values⟩ := (ringTerms.integer_valued with t, term)
+  have aN := nat.omega.backward with aNat
+  have bN := nat.omega.backward with bNat
+  rw [(values with R, field, characteristic), (values with R', field', characteristic')]
+  by_cases same : a = b
+  . rw same
+    rw [(ringNat.difference_zero at R, lt, b with ordered),
+      (ringNat.difference_zero at R', lt', b with ordered')]
+  . by_cases above : b < a
+    . obtain ⟨k, kNat, equation⟩ := Less.exists_add_one at b, a with above
+      have split := nat.split_above at a, b, k with equation
+      rw split
+      rw [(ringNat.difference_positive at R, lt, b, k with ordered),
+        (ringNat.difference_positive at R', lt', b, k with ordered')]
+    . have below := nat.less_of_neither at a, b with same, above
+      obtain ⟨k, kNat, equation⟩ := Less.exists_add_one at a, b with below
+      have split := nat.split_above at b, a, k with equation
+      rw split
+      rw [(ringNat.difference_negative at R, lt, a, k with ordered),
+        (ringNat.difference_negative at R', lt', a, k with ordered')]
+
+-- Two values with the same zero test and the same positivity test have the
+-- same sign.
+theorem signOf.determined (R lt R' lt' u u' : Set)
+  requires zeroSame : u = Ring.zero(R) ↔ u' = Ring.zero(R')
+  requires positiveSame : relates(lt, Ring.zero(R), u) ↔ relates(lt', Ring.zero(R'), u')
+  shows signOf(R, lt, u) = signOf(R', lt', u')
+proof
+  by_cases zero : u = Ring.zero(R)
+  . have zero' := zeroSame.forward with zero
+    unfold signOf
+    simp [zero, zero']
+  . have zero' : u' ≠ Ring.zero(R')
+      intro vanishes
+      exact zero with (zeroSame.backward with vanishes)
+    by_cases positive : relates(lt, Ring.zero(R), u)
+    . have positive' := positiveSame.forward with positive
+      unfold signOf
+      simp [zero, zero', positive, positive']
+    . have positive' : ¬relates(lt', Ring.zero(R'), u')
+        intro holds
+        exact positive with (positiveSame.backward with holds)
+      unfold signOf
+      simp [zero, zero', positive, positive']
+
+theorem SignAgree.symm (T R lt s R' lt' s' : Set)
+  requires agree : SignAgree(T, R, lt, s, R', lt', s')
+  shows SignAgree(T, R', lt', s', R, lt, s)
+proof
+  unfold SignAgree
+  unfold SignAgree at agree
+  intros t ht
+  symm
+  exact agree with t, ht
+
+theorem SignAgree.mono (T U R lt s R' lt' s' : Set)
+  requires agree : SignAgree(T, R, lt, s, R', lt', s')
+  requires subset : U ⊆ T
+  shows SignAgree(U, R, lt, s, R', lt', s')
+proof
+  unfold SignAgree
+  unfold SignAgree at agree
+  intros t ht
+  exact agree with t, (subset with t, ht)
+
+section Reading
+variable (R lt s : Set)
+hypothesis closed : RealClosedField(R, lt)
+hypothesis assignment : s ∈ assignments(orderedRingStructure(R, lt))
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+
+-- The coefficients of a polynomial in x do not read x.
+theorem specialize.signed_assign (x a : Set) (cs : List(ringTerms))
+  requires coefficients : List(coefficientTerms(x), cs)
+  shows specialize(R, lt, assign(s, x, a), cs) = specialize(R, lt, s, cs)
+proof
+  induction cs
+  | List.nil =>
+    intro coefficients
+    unfold specialize
+    rw [coefficientValues, coefficientValues]
+  | List.cons(c, rest) using ih =>
+    intro coefficients
+    obtain ⟨head, tail⟩ := List.cons_parts with coefficients
+    have inner := ih with tail
+    unfold specialize at inner
+    obtain ⟨term, free⟩ := coefficientTerms.membership.forward with head
+    have agree : ∀ i ∈ termVars(c), assign(s, x, a)(i) = s(i)
+      intros i hi
+      have iNat := (termVars.naturals with c, term) with i, hi
+      have distinct : i ≠ x
+        intro same
+        rw same at hi
+        exact free with hi
+      exact assign.other with assignment, iNat, distinct
+    have termL : c ∈ terms(orderedRingSignature)
+      unfold ringTerms at term
+      exact term
+    have same := value.coincidence at orderedRingSignature, orderedRingStructure(R, lt),
+      assign(s, x, a), s, c with termL, agree
+    unfold specialize
+    rw [coefficientValues, coefficientValues, same, inner]
+
+-- Reading t in x: its value at x := a is the value at a of its polynomial.
+theorem toPoly.signed_at_point (x t a : Set)
   requires xNat : x ∈ ℕ
-  requires formula : φ ∈ formulas(orderedRingSignature)
-  requires quantifierFree : quantifierCount(φ) = 0
-  shows ∃ ψ ∈ formulas(orderedRingSignature), quantifierCount(ψ) = 0 ∧ freeVars(ψ) ⊆ freeVars(φ) ∖ {x} ∧
-    (∀ R, ∀ lt, RealClosedField(R, lt) → ∀ s ∈ assignments(orderedRingStructure(R, lt)),
-      orderedRingStructure(R, lt) ⊨ Formula.ex(x, φ)[s] ↔
-        orderedRingStructure(R, lt) ⊨ ψ[s])
+  requires term : t ∈ ringTerms
+  requires point : a ∈ K
+  shows toPoly(x, t) ∈ parametricPolys(x) ∧
+    value(orderedRingStructure(R, lt), assign(s, x, a), t) = evalPoly(R, lt, s, toPoly(x, t), a)
 proof
-  sorry
+  obtain ⟨_, field, relation, _, universe⟩ := rcf.setup with closed
+  have pointU : a ∈ Structure.universe(orderedRingStructure(R, lt))
+    rw universe
+    exact point
+  have moved := assign.assignment at orderedRingStructure(R, lt), s, x, a with assignment, xNat,
+    pointU
+  obtain ⟨poly, reading⟩ := toPoly.value at R, lt, assign(s, x, a), x, t with field, relation, moved,
+    xNat, term
+  refine ⟨poly, ?_⟩
+  rw [reading, (assign.same at orderedRingStructure(R, lt), s, x, a with assignment, xNat)]
+  obtain ⟨_, qTerms, coefficients⟩ := polyLength.value at x, toPoly(x, t) with poly
+  have same := specialize.signed_assign at R, lt, s, x, a, toPoly(x, t) with closed, assignment,
+    coefficients
+  unfold evalPoly
+  rw same
 
--- Quantifier elimination, by induction on φ, eliminating innermost
--- quantifiers first.
-theorem realClosedFields.quantifier_elimination (φ : Set)
-  requires formula : φ ∈ formulas(orderedRingSignature)
-  shows ∃ ψ ∈ formulas(orderedRingSignature), quantifierCount(ψ) = 0 ∧ freeVars(ψ) ⊆ freeVars(φ) ∧
-    (∀ R, ∀ lt, RealClosedField(R, lt) → ∀ s ∈ assignments(orderedRingStructure(R, lt)),
-      orderedRingStructure(R, lt) ⊨ φ[s] ↔
-        orderedRingStructure(R, lt) ⊨ ψ[s])
+-- A constant has the sign of its coefficient.
+theorem constant.sign_lead (x q : Set)
+  requires poly : q ∈ parametricPolys(x)
+  requires constant : polyLength(q) ≤ 1
+  shows signOf(R, lt, evalPoly(R, lt, s, q, K[0])) =
+    signOf(R, lt, value(orderedRingStructure(R, lt), s, leadingCoefficient(q)))
 proof
-  sorry
+  obtain ⟨_, field, _, relation⟩ := sign.setup with closed, assignment
+  have zeroIn : K[0] ∈ K by typecheck
+  by_cases empty : q = []
+  . have specEmpty : specialize(R, lt, s, q) = []
+      rw empty
+      unfold specialize
+      rw coefficientValues
+    rw [(evalPoly.valueAt at R, lt, s, q, K[0] with closed, assignment), specEmpty,
+      (valueAt.nil at R, K[0] with field), empty]
+    unfold leadingCoefficient
+    rw lastEntry
+    have zeroRing := zeroT.ring_term
+    obtain ⟨zeroValue, _⟩ := evaluation.builders at R, lt, s, zeroT, zeroT with field, relation,
+      assignment, zeroRing, zeroRing
+    rw zeroValue
+  . have lead := leading.sign at R, lt, s, x, q, K[0] with closed, assignment, poly, empty, zeroIn
+    rw [(length.constant_pred at polyLength(q) with constant), derivativeIterate] at lead
+    exact lead
 
--- A quantifier-free sentence compares integer numerals, and every ordered
--- field contains the integers in the same order.
-theorem quantifierFree.sentence_uniform (σ R lt R' lt' : Set)
-  requires sentence : σ ∈ sentences(orderedRingSignature)
-  requires quantifierFree : quantifierCount(σ) = 0
-  requires field : OrderedField(R, lt)
-  requires field' : OrderedField(R', lt')
-  shows orderedRingStructure(R, lt) ⊨ σ ↔ orderedRingStructure(R', lt') ⊨ σ
+-- The atom a < b holds exactly when the values are in order.
+theorem less.holds (a b : Set)
+  requires left : a ∈ ringTerms
+  requires right : b ∈ ringTerms
+  shows orderedRingStructure(R, lt) ⊨ lessF(a, b)[s] ↔
+    relates(lt, value(orderedRingStructure(R, lt), s, a), value(orderedRingStructure(R, lt), s, b))
 proof
-  sorry
+  obtain ⟨_, field, relation, _, universe⟩ := rcf.setup with closed
+  obtain ⟨_, _, _, _, _, aIn⟩ := evaluation.builders at R, lt, s, a, b with field, relation,
+    assignment, left, right
+  obtain ⟨_, _, _, _, _, bIn⟩ := evaluation.builders at R, lt, s, b, a with field, relation,
+    assignment, right, left
+  have less := lessOfStructure.of_carrier at R, lt with relation
+  have aU : value(orderedRingStructure(R, lt), s, a) ∈ Structure.universe(orderedRingStructure(R, lt))
+    rw universe
+    exact aIn
+  have bU : value(orderedRingStructure(R, lt), s, b) ∈ Structure.universe(orderedRingStructure(R, lt))
+    rw universe
+    exact bIn
+  have pair := product.pair with aU, bU
+  unfold lessF
+  rw [Satisfies.rel_iff with assignment, value, value, value]
+  constructor
+  . intro holds
+    have member : (value(orderedRingStructure(R, lt), s, a), value(orderedRingStructure(R, lt), s, b)) ∈
+        lessOfStructure(orderedRingStructure(R, lt))
+      rw [lessOfStructure.membership, fst.pair, snd.pair]
+      exact ⟨pair, holds⟩
+    rw less at member
+    unfold relates
+    exact member
+  . intro related
+    have member : (value(orderedRingStructure(R, lt), s, a), value(orderedRingStructure(R, lt), s, b)) ∈
+        lessOfStructure(orderedRingStructure(R, lt))
+      rw less
+      unfold relates at related
+      exact related
+    rw [lessOfStructure.membership, fst.pair, snd.pair] at member
+    exact member.right
 
--- Tarski's theorem.
-theorem realClosedFields.complete
-  shows Complete(orderedRingSignature, rcfAxioms)
+-- The sign atoms of t hold under s exactly when t vanishes, or is
+-- positive, under s with the variables outside V read as 0.
+theorem signAtom.zero_holds (V t : Set)
+  requires term : t ∈ ringTerms
+  shows orderedRingStructure(R, lt) ⊨ equalsF(termZero(V, t), zeroT)[s] ↔
+    value(orderedRingStructure(R, lt), zeroOutside(orderedRingStructure(R, lt), s, V), t) = K[0]
 proof
-  sorry
+  obtain ⟨_, field, relation, _, _⟩ := rcf.setup with closed
+  have naturals := termVars.naturals with t, term
+  have termO := term
+  unfold ringTerms at termO
+  have datatypeT := terms.datatype with termO
+  obtain ⟨zeroValue, _⟩ := evaluation.builders at R, lt, s, t, t with field, relation, assignment,
+    term, term
+  unfold equalsF
+  rw [(Satisfies.eq_iff with assignment),
+    (termZero.value at orderedRingStructure(R, lt), s, V, t with naturals), zeroValue]
+
+theorem signAtom.positive_holds (V t : Set)
+  requires term : t ∈ ringTerms
+  shows orderedRingStructure(R, lt) ⊨ lessF(zeroT, termZero(V, t))[s] ↔
+    relates(lt, K[0], value(orderedRingStructure(R, lt), zeroOutside(orderedRingStructure(R, lt), s, V), t))
+proof
+  obtain ⟨_, field, relation, _, _⟩ := rcf.setup with closed
+  have naturals := termVars.naturals with t, term
+  have termO := term
+  unfold ringTerms at termO
+  have datatypeT := terms.datatype with termO
+  have zeroed := termZero.term at V with t, term
+  have zeroRing := zeroT.ring_term
+  obtain ⟨zeroValue, _⟩ := evaluation.builders at R, lt, s, t, t with field, relation, assignment,
+    term, term
+  rw [(less.holds at R, lt, s, zeroT, termZero(V, t) with closed, assignment, zeroRing, zeroed),
+    zeroValue, (termZero.value at orderedRingStructure(R, lt), s, V, t with naturals)]
+
+end Reading
+
+-- The step under ∃x: the sign columns of the Muchnik closure of the terms
+-- read in x transfer once its constants agree in sign.
+theorem ex.sign_step (x T ψ : Set)
+  requires xNat : x ∈ ℕ
+  requires finite : Finite(T)
+  requires terms : T ⊆ ringTerms
+  requires decides : SignDecides(T, ψ)
+  shows SignDecides(closureConstants(x, T), Formula.ex(x, ψ))
+proof
+  unfold SignDecides
+  intros R lt R' lt' s s' closed closed' assignment assignment' agree satisfied
+  obtain ⟨_, field, relation, _, universe⟩ := rcf.setup with closed
+  obtain ⟨_, _, _, _, universe'⟩ := rcf.setup with closed'
+  obtain ⟨polysS, finiteS⟩ := toPolys.facts at x, T, R, lt, s with field, relation, assignment, xNat,
+    finite, terms
+  obtain ⟨muchnik, subsetS, polysM⟩ := muchnikClosure.muchnik at x, toPolys(x, T) with polysS,
+    finiteS
+  have constants : ConstantSigns(R, lt, s, R', lt', s', muchnikClosure(toPolys(x, T)))
+    unfold ConstantSigns
+    intros q hq small
+    have qPoly := polysM with q, hq
+    rw [(constant.sign_lead at R, lt, s, x, q with closed, assignment, qPoly, small),
+      (constant.sign_lead at R', lt', s', x, q with closed', assignment', qPoly, small)]
+    have inFragment : q ∈ constantFragment(muchnikClosure(toPolys(x, T)))
+      simp [constantFragment, hq, small]
+    have lcIn : leadingCoefficient(q) ∈ closureConstants(x, T)
+      simp [closureConstants]
+    unfold SignAgree at agree
+    exact agree with leadingCoefficient(q), lcIn
+  obtain ⟨a, aU, satisfiedA⟩ := (Satisfies.ex_iff at orderedRingStructure(R, lt), x, ψ, s with
+    assignment).forward with satisfied
+  have aIn : a ∈ Ring.carrier(R)
+    rw ← universe
+    exact aU
+  obtain ⟨a', a'In, columns⟩ := column.transfer at R, lt, s, R', lt', s', x,
+    muchnikClosure(toPolys(x, T)), a with closed, assignment, closed', assignment', polysM, muchnik,
+    constants, aIn
+  have agreeA : SignAgree(T, R, lt, assign(s, x, a), R', lt', assign(s', x, a'))
+    unfold SignAgree
+    intros t ht
+    have term := terms with t, ht
+    obtain ⟨poly, reading⟩ := toPoly.signed_at_point at R, lt, s, x, t, a with closed, assignment,
+      xNat, term, aIn
+    obtain ⟨_, reading'⟩ := toPoly.signed_at_point at R', lt', s', x, t, a' with closed',
+      assignment', xNat, term, a'In
+    rw [reading, reading']
+    have inS : toPoly(x, t) ∈ toPolys(x, T)
+      simp [toPolys]
+    have inM := subsetS with toPoly(x, t), inS
+    have pairIn : (toPoly(x, t), signOf(R, lt, evalPoly(R, lt, s, toPoly(x, t), a))) ∈
+        column(R, lt, s, muchnikClosure(toPolys(x, T)), a)
+      simp [column]
+    rw ← columns at pairIn
+    simp [column] at pairIn
+    obtain ⟨q, qIn, qSame⟩ := pairIn
+    obtain ⟨qEq, signEq⟩ := orderedPair.injective with qSame
+    rw qEq at signEq
+    symm
+    exact signEq
+  have moved := assign.assignment at orderedRingStructure(R, lt), s, x, a with assignment, xNat, aU
+  have a'U : a' ∈ Structure.universe(orderedRingStructure(R', lt'))
+    rw universe'
+    exact a'In
+  have moved' := assign.assignment at orderedRingStructure(R', lt'), s', x, a' with assignment',
+    xNat, a'U
+  unfold SignDecides at decides
+  have satisfiedA' := decides with R, lt, R', lt', assign(s, x, a), assign(s', x, a'), closed,
+    closed', moved, moved', agreeA, satisfiedA
+  exact (Satisfies.ex_iff at orderedRingStructure(R', lt'), x, ψ, s' with assignment').backward with
+    ⟨a', a'U, satisfiedA'⟩
+
+-- The terms of a formula, by induction on it: finitely many ring terms
+-- whose signs decide the formula across real closed fields.
+theorem signTerms.decides (φ : Formula)
+  shows φ ∈ formulas(orderedRingSignature) →
+    Finite(signTerms(φ)) ∧ signTerms(φ) ⊆ ringTerms ∧ SignDecides(signTerms(φ), φ)
+proof
+  have signature := (ringSignature.signature).right
+  obtain ⟨_, fieldR, relationR, _, _⟩ := rcf.setup with reals.real_closed
+  have assignmentR := zeroAssignment.ordered at realRing, realLess with fieldR
+  induction φ
+  | Formula.eq(t, u) =>
+    intro member
+    obtain ⟨tT, uT⟩ := formulas.eq_terms with signature, member
+    have termT : t ∈ ringTerms
+      unfold ringTerms
+      exact tT
+    have termU : u ∈ ringTerms
+      unfold ringTerms
+      exact uT
+    obtain ⟨_, _, _, _, negationTerm⟩ := terms.builders with uT, uT
+    have negRing : negT(u) ∈ ringTerms
+      unfold ringTerms
+      exact negationTerm
+    obtain ⟨_, _, sumTerm, _, _⟩ := terms.builders with tT, negationTerm
+    have differenceRing : addT(t, negT(u)) ∈ ringTerms
+      unfold ringTerms
+      exact sumTerm
+    have listed : signTerms(Formula.eq(t, u)) = {addT(t, negT(u))} by rw signTerms
+    rw listed
+    refine ⟨(Finite.singleton at addT(t, negT(u))), ?_, ?_⟩
+    . intros v hv
+      simp at hv
+      rw hv
+      exact differenceRing
+    . unfold SignDecides
+      intros R lt R' lt' s s' closed closed' assignment assignment' agree satisfied
+      obtain ⟨ordered, field, relation, _, _⟩ := rcf.setup with closed
+      obtain ⟨ordered', field', relation', _, _⟩ := rcf.setup with closed'
+      have equal := (Satisfies.eq_iff at orderedRingStructure(R, lt), t, u, s with
+        assignment).forward with satisfied
+      apply (Satisfies.eq_iff at orderedRingStructure(R', lt'), t, u, s' with assignment').backward
+      obtain ⟨_, _, sum, _, _, _⟩ := evaluation.builders at R, lt, s, t, negT(u) with field,
+        relation, assignment, termT, negRing
+      obtain ⟨_, _, _, _, negation, uIn⟩ := evaluation.builders at R, lt, s, u, u with field,
+        relation, assignment, termU, termU
+      obtain ⟨_, _, _, _, _, tIn⟩ := evaluation.builders at R, lt, s, t, t with field, relation,
+        assignment, termT, termT
+      obtain ⟨_, _, sum', _, _, _⟩ := evaluation.builders at R', lt', s', t, negT(u) with field',
+        relation', assignment', termT, negRing
+      obtain ⟨_, _, _, _, negation', uIn'⟩ := evaluation.builders at R', lt', s', u, u with field',
+        relation', assignment', termU, termU
+      obtain ⟨_, _, _, _, _, tIn'⟩ := evaluation.builders at R', lt', s', t, t with field',
+        relation', assignment', termT, termT
+      obtain ⟨_, _, _, _, _, differenceIn'⟩ := evaluation.builders at R', lt', s', addT(t, negT(u)),
+        addT(t, negT(u)) with field', relation', assignment', differenceRing, differenceRing
+      have inside : addT(t, negT(u)) ∈ {addT(t, negT(u))} by simp
+      unfold SignAgree at agree
+      have signs := agree with addT(t, negT(u)), inside
+      have zero : value(orderedRingStructure(R, lt), s, addT(t, negT(u))) = Ring.zero(R)
+        rw [sum, negation, equal]
+        ring
+      rw (signOf.zero at R, lt, value(orderedRingStructure(R, lt), s, addT(t, negT(u))) with ordered,
+        zero) at signs
+      symm at signs
+      have zero' := (signOf.zero_iff at R', lt', value(orderedRingStructure(R', lt'), s',
+        addT(t, negT(u))) with ordered', differenceIn').forward with signs
+      rw [sum', negation'] at zero'
+      linear_combination zero'
+  | Formula.rel(r, args) =>
+    intro member
+    obtain ⟨hr, ts, hts, shape⟩ := formulas.rel_args with signature, member
+    have rZero : r = 0
+      unfold orderedRingSignature at hr
+      rw Signature.mk.rels at hr
+      simp at hr
+      exact hr
+    rw [rZero, orderedRingSignature.less_arity] at hts
+    obtain ⟨a, aT, rest, hrest, split⟩ := tuples.succ_iff.forward with hts
+    obtain ⟨b, bT, last, hlast, splitRest⟩ := tuples.succ_iff.forward with hrest
+    have isEmpty := tuples.zero_iff.forward with hlast
+    have argsShape : args = Term.cons(a, Term.cons(b, Term.nil))
+      rw [shape, split, splitRest, isEmpty, argList, argList, argList]
+    have termA : a ∈ ringTerms
+      unfold ringTerms
+      exact aT
+    have termB : b ∈ ringTerms
+      unfold ringTerms
+      exact bT
+    obtain ⟨_, _, _, _, negationTerm⟩ := terms.builders with aT, aT
+    have negRing : negT(a) ∈ ringTerms
+      unfold ringTerms
+      exact negationTerm
+    obtain ⟨_, _, sumTerm, _, _⟩ := terms.builders with bT, negationTerm
+    have differenceRing : addT(b, negT(a)) ∈ ringTerms
+      unfold ringTerms
+      exact sumTerm
+    have listed : signTerms(Formula.rel(r, args)) = {addT(b, negT(a))}
+      rw [signTerms, argsShape, secondTerm, headTerm, headTerm]
+    have formShape : Formula.rel(r, args) = lessF(a, b)
+      unfold lessF
+      rw [rZero, argsShape]
+    rw listed
+    refine ⟨(Finite.singleton at addT(b, negT(a))), ?_, ?_⟩
+    . intros v hv
+      simp at hv
+      rw hv
+      exact differenceRing
+    . unfold SignDecides
+      intros R lt R' lt' s s' closed closed' assignment assignment' agree satisfied
+      obtain ⟨ordered, field, relation, _, _⟩ := rcf.setup with closed
+      obtain ⟨ordered', field', relation', _, _⟩ := rcf.setup with closed'
+      rw formShape at satisfied
+      rw formShape
+      have less := (less.holds at R, lt, s, a, b with closed, assignment, termA, termB).forward with
+        satisfied
+      apply (less.holds at R', lt', s', a, b with closed', assignment', termA, termB).backward
+      obtain ⟨_, _, _, _, negation, aIn⟩ := evaluation.builders at R, lt, s, a, a with field,
+        relation, assignment, termA, termA
+      obtain ⟨_, _, sumB, _, _, bIn⟩ := evaluation.builders at R, lt, s, b, negT(a) with field,
+        relation, assignment, termB, negRing
+      obtain ⟨_, _, _, _, negation', aIn'⟩ := evaluation.builders at R', lt', s', a, a with field',
+        relation', assignment', termA, termA
+      obtain ⟨_, _, sumB', _, _, bIn'⟩ := evaluation.builders at R', lt', s', b, negT(a) with field',
+        relation', assignment', termB, negRing
+      have inside : addT(b, negT(a)) ∈ {addT(b, negT(a))} by simp
+      unfold SignAgree at agree
+      have signs := agree with addT(b, negT(a)), inside
+      rw [sumB, negation, sumB', negation'] at signs
+      have positive := (less.sign_iff at R, lt, value(orderedRingStructure(R, lt), s, a),
+        value(orderedRingStructure(R, lt), s, b) with ordered, aIn, bIn).forward with less
+      rw signs at positive
+      exact (less.sign_iff at R', lt', value(orderedRingStructure(R', lt'), s', a),
+        value(orderedRingStructure(R', lt'), s', b) with ordered', aIn', bIn').backward with positive
+  | Formula.neg(ψ) using ih =>
+    intro member
+    have inside := formulas.neg_iff.forward with member
+    obtain ⟨finite, terms, decides⟩ := ih with inside
+    have listed : signTerms(Formula.neg(ψ)) = signTerms(ψ) by rw signTerms
+    rw listed
+    refine ⟨finite, terms, ?_⟩
+    unfold SignDecides
+    intros R lt R' lt' s s' closed closed' assignment assignment' agree satisfied
+    have fails := (Satisfies.neg_iff at orderedRingStructure(R, lt), ψ, s with
+      assignment).forward with satisfied
+    apply (Satisfies.neg_iff at orderedRingStructure(R', lt'), ψ, s' with assignment').backward
+    intro holds'
+    unfold SignDecides at decides
+    have back := SignAgree.symm with agree
+    exact fails with (decides with R', lt', R, lt, s', s, closed', closed, assignment', assignment,
+      back, holds')
+  | Formula.conj(ψ, χ) using ihLeft, ihRight =>
+    intro member
+    obtain ⟨left, right⟩ := formulas.conj_iff.forward with member
+    obtain ⟨finiteLeft, termsLeft, decidesLeft⟩ := ihLeft with left
+    obtain ⟨finiteRight, termsRight, decidesRight⟩ := ihRight with right
+    have listed : signTerms(Formula.conj(ψ, χ)) = signTerms(ψ) ∪ signTerms(χ) by rw signTerms
+    rw listed
+    refine ⟨(Finite.union with finiteLeft, finiteRight), ?_, ?_⟩
+    . intros v hv
+      simp at hv
+      cases hv with inLeft | inRight
+      . exact termsLeft with v, inLeft
+      . exact termsRight with v, inRight
+    . unfold SignDecides
+      intros R lt R' lt' s s' closed closed' assignment assignment' agree satisfied
+      obtain ⟨holdsLeft, holdsRight⟩ := Satisfies.conj_iff.forward with satisfied
+      have subLeft : signTerms(ψ) ⊆ signTerms(ψ) ∪ signTerms(χ)
+        intros v hv
+        simp [hv]
+      have subRight : signTerms(χ) ⊆ signTerms(ψ) ∪ signTerms(χ)
+        intros v hv
+        simp [hv]
+      have agreeLeft := SignAgree.mono with agree, subLeft
+      have agreeRight := SignAgree.mono with agree, subRight
+      unfold SignDecides at decidesLeft
+      unfold SignDecides at decidesRight
+      have left' := decidesLeft with R, lt, R', lt', s, s', closed, closed', assignment, assignment',
+        agreeLeft, holdsLeft
+      have right' := decidesRight with R, lt, R', lt', s, s', closed, closed', assignment,
+        assignment', agreeRight, holdsRight
+      exact Satisfies.conj_iff.backward with ⟨left', right'⟩
+  | Formula.ex(x, ψ) using ih =>
+    intro member
+    obtain ⟨xNat, inside⟩ := formulas.ex_iff.forward with member
+    obtain ⟨finite, terms, decides⟩ := ih with inside
+    have listed : signTerms(Formula.ex(x, ψ)) = closureConstants(x, signTerms(ψ)) by rw signTerms
+    rw listed
+    obtain ⟨finiteC, termsC⟩ := closureConstants.facts at x, signTerms(ψ), realRing, realLess,
+      zeroAssignment(realRing) with fieldR, relationR, assignmentR, xNat, finite, terms
+    exact ⟨finiteC, termsC, (ex.sign_step at x, signTerms(ψ), ψ with xNat, finite, terms, decides)⟩
 
 theorem RealClosedField.transfer (σ R lt R' lt' : Set)
   requires sentence : σ ∈ sentences(orderedRingSignature)
@@ -83,7 +712,450 @@ theorem RealClosedField.transfer (σ R lt R' lt' : Set)
   requires closed' : RealClosedField(R', lt')
   shows orderedRingStructure(R, lt) ⊨ σ ↔ orderedRingStructure(R', lt') ⊨ σ
 proof
-  sorry
+  obtain ⟨formula, _⟩ := sentences.membership.forward with sentence
+  have datatype := formulas.datatype with formula
+  obtain ⟨ordered, field, _, structure, _⟩ := rcf.setup with closed
+  obtain ⟨ordered', field', _, structure', _⟩ := rcf.setup with closed'
+  have assignment := zeroAssignment.ordered at R, lt with field
+  have assignment' := zeroAssignment.ordered at R', lt' with field'
+  obtain ⟨_, terms, decides⟩ := (signTerms.decides at σ with datatype) with formula
+  -- With every variable at 0 the terms of σ are integers, of one sign in R and R'.
+  have agree : SignAgree(signTerms(σ), R, lt, zeroAssignment(R), R', lt', zeroAssignment(R'))
+    unfold SignAgree
+    intros t ht
+    have term := terms with t, ht
+    have termO := term
+    unfold ringTerms at termO
+    have datatypeT := terms.datatype with termO
+    rw [(value.order_free at R, lt, zeroAssignment(R), t with datatypeT),
+      (value.order_free at R', lt', zeroAssignment(R'), t with datatypeT)]
+    exact ringTerms.sign_uniform with term, ordered, ordered'
+  have agree' := SignAgree.symm with agree
+  rw [(Models.sentence_iff at orderedRingSignature, orderedRingStructure(R, lt), σ, zeroAssignment(R)
+    with structure, sentence, assignment),
+    (Models.sentence_iff at orderedRingSignature, orderedRingStructure(R', lt'), σ,
+    zeroAssignment(R') with structure', sentence, assignment')]
+  unfold SignDecides at decides
+  constructor
+  . intro holds
+    exact decides with R, lt, R', lt', zeroAssignment(R), zeroAssignment(R'), closed, closed',
+      assignment, assignment', agree, holds
+  . intro holds
+    exact decides with R', lt', R, lt, zeroAssignment(R'), zeroAssignment(R), closed', closed,
+      assignment', assignment, agree', holds
+
+-- A structure of the ordered ring signature is isomorphic, by the
+-- identity, to the ordered structure of its ring and its order:
+-- satisfaction reads only the five operations and <.
+theorem orderedRingStructure.of_model (M : Set)
+  requires structure : Structure(M, orderedRingSignature)
+  requires ring : Ring(ringOfStructure(M))
+  shows Isomorphism(orderedRingSignature, identity(Structure.universe(M)), M,
+    orderedRingStructure(ringOfStructure(M), lessOfStructure(M)))
+proof
+  have kept := structure
+  obtain ⟨_, _, _, funcTyped, _⟩ := kept
+  have funs : Signature.funs(orderedRingSignature) = 5
+    unfold orderedRingSignature
+    rw Signature.mk.funs
+  have arities : Signature.funArity(orderedRingSignature) = ringArities
+    unfold orderedRingSignature
+    rw Signature.mk.funArity
+  obtain ⟨table, a0, a1, a2, a3, a4⟩ := ringArities.function
+  rw [funs, arities] at funcTyped
+  have in0 : 0 ∈ 5 by typecheck
+  have in1 : 1 ∈ 5 by typecheck
+  have in2 : 2 ∈ 5 by typecheck
+  have in3 : 3 ∈ 5 by typecheck
+  have in4 : 4 ∈ 5 by typecheck
+  have f0 := funcTyped with 0, in0
+  have f1 := funcTyped with 1, in1
+  have f2 := funcTyped with 2, in2
+  have f3 := funcTyped with 3, in3
+  have f4 := funcTyped with 4, in4
+  rw a0 at f0
+  rw a1 at f1
+  rw a2 at f2
+  rw a3 at f3
+  rw a4 at f4
+  obtain ⟨carrier, add, zero, neg, mul, one⟩ := ringOfStructure.projections at M
+  obtain ⟨addR, zeroR, negR, mulR, oneR⟩ := IsRing.typing_of_parts with (Ring.parts with ring)
+  have relation : lessOfStructure(M) ⊆ Ring.carrier(ringOfStructure(M)) × Ring.carrier(ringOfStructure(M))
+    intros p hp
+    rw carrier
+    exact (lessOfStructure.membership.forward with hp).left
+  have structureR := orderedRingStructure.structure with ring, relation
+  obtain ⟨universeR, funcR, relR⟩ := orderedRingStructure.projections at ringOfStructure(M),
+    lessOfStructure(M)
+  obtain ⟨r0, r1, r2, r3, r4⟩ := ringInterpretation.apply at ringOfStructure(M)
+  have empty := tuples.zero_iff.backward at Structure.universe(M), [] with rfl
+  rw carrier at addR
+  rw carrier at zeroR
+  rw carrier at negR
+  rw carrier at mulR
+  rw carrier at oneR
+  have funcs : ∀ g ∈ Signature.funs(orderedRingSignature),
+      ∀ xs ∈ tuples(Structure.universe(M), Signature.funArity(orderedRingSignature)(g)),
+        identity(Structure.universe(M))(Structure.func(M)(g)(xs)) =
+          Structure.func(orderedRingStructure(ringOfStructure(M), lessOfStructure(M)))(g)(
+            listMap{Structure.universe(M)}(identity(Structure.universe(M)), xs))
+    intros g hg xs hxs
+    rw funcR
+    rw funs at hg
+    rw arities at hxs
+    cases (five.cases with hg) with rest4 | is4
+    . cases rest4 with rest3 | is3
+      . cases rest3 with rest2 | is2
+        . cases rest2 with is0 | is1
+          . rw [is0, a0] at hxs
+            have listed := (tuples.mem_iff.forward with hxs).left
+            rw (listMap.identity at Structure.universe(M), xs with listed)
+            have isEmpty := tuples.zero_iff.forward with hxs
+            have valueIn := FunctionBetween.apply_closed with f0, empty
+            have valueR := (nullaryOp.function with zeroR).right
+            rw [is0, isEmpty, r0, valueR, zero, (identity.apply with valueIn)]
+          . rw [is1, a1] at hxs
+            have listed := (tuples.mem_iff.forward with hxs).left
+            rw (listMap.identity at Structure.universe(M), xs with listed)
+            have isEmpty := tuples.zero_iff.forward with hxs
+            have valueIn := FunctionBetween.apply_closed with f1, empty
+            have valueR := (nullaryOp.function with oneR).right
+            rw [is1, isEmpty, r1, valueR, one, (identity.apply with valueIn)]
+        . rw [is2, a2] at hxs
+          have listed := (tuples.mem_iff.forward with hxs).left
+          rw (listMap.identity at Structure.universe(M), xs with listed)
+          obtain ⟨a, ha, rest, hrest, split⟩ := tuples.succ_iff.forward with hxs
+          obtain ⟨b, hb, last, hlast, splitRest⟩ := tuples.succ_iff.forward with hrest
+          have isEmpty := tuples.zero_iff.forward with hlast
+          have pairIn : a :: b :: [] ∈ tuples(Structure.universe(M), 2)
+            rw [← isEmpty, ← splitRest, ← split]
+            exact hxs
+          have valueIn := FunctionBetween.apply_closed with f2, pairIn
+          have valueR := (binaryOp.function with addR).right with a, ha, b, hb
+          have valueOf := (binaryOf.function with f2).right with a, ha, b, hb
+          rw [is2, split, splitRest, isEmpty, r2, carrier, valueR, add, valueOf,
+            (identity.apply with valueIn)]
+      . rw [is3, a3] at hxs
+        have listed := (tuples.mem_iff.forward with hxs).left
+        rw (listMap.identity at Structure.universe(M), xs with listed)
+        obtain ⟨a, ha, rest, hrest, split⟩ := tuples.succ_iff.forward with hxs
+        obtain ⟨b, hb, last, hlast, splitRest⟩ := tuples.succ_iff.forward with hrest
+        have isEmpty := tuples.zero_iff.forward with hlast
+        have pairIn : a :: b :: [] ∈ tuples(Structure.universe(M), 2)
+          rw [← isEmpty, ← splitRest, ← split]
+          exact hxs
+        have valueIn := FunctionBetween.apply_closed with f3, pairIn
+        have valueR := (binaryOp.function with mulR).right with a, ha, b, hb
+        have valueOf := (binaryOf.function with f3).right with a, ha, b, hb
+        rw [is3, split, splitRest, isEmpty, r3, carrier, valueR, mul, valueOf,
+          (identity.apply with valueIn)]
+    . rw [is4, a4] at hxs
+      have listed := (tuples.mem_iff.forward with hxs).left
+      rw (listMap.identity at Structure.universe(M), xs with listed)
+      obtain ⟨a, ha, rest, hrest, split⟩ := tuples.succ_iff.forward with hxs
+      have isEmpty := tuples.zero_iff.forward with hrest
+      have singleIn : a :: [] ∈ tuples(Structure.universe(M), 1)
+        rw [← isEmpty, ← split]
+        exact hxs
+      have valueIn := FunctionBetween.apply_closed with f4, singleIn
+      have valueR := (unaryOp.function with negR).right with a, ha
+      have valueOf := (unaryOf.function with f4).right with a, ha
+      rw [is4, split, isEmpty, r4, carrier, valueR, neg, valueOf, (identity.apply with valueIn)]
+  have rels : ∀ r ∈ Signature.rels(orderedRingSignature),
+      ∀ xs ∈ tuples(Structure.universe(M), Signature.relArity(orderedRingSignature)(r)),
+        xs ∈ Structure.rel(M)(r) ↔
+          listMap{Structure.universe(M)}(identity(Structure.universe(M)), xs) ∈
+            Structure.rel(orderedRingStructure(ringOfStructure(M), lessOfStructure(M)))(r)
+    intros r hr xs hxs
+    have rZero : r = 0
+      unfold orderedRingSignature at hr
+      rw Signature.mk.rels at hr
+      simp at hr
+      exact hr
+    rw [rZero, orderedRingSignature.less_arity] at hxs
+    have listed := (tuples.mem_iff.forward with hxs).left
+    rw (listMap.identity at Structure.universe(M), xs with listed)
+    rw [rZero, relR]
+    obtain ⟨a, ha, rest, hrest, split⟩ := tuples.succ_iff.forward with hxs
+    obtain ⟨b, hb, last, hlast, splitRest⟩ := tuples.succ_iff.forward with hrest
+    have isEmpty := tuples.zero_iff.forward with hlast
+    rw [split, splitRest, isEmpty]
+    have pair := product.pair with ha, hb
+    constructor
+    . intro holds
+      have member : (a, b) ∈ lessOfStructure(M)
+        rw [lessOfStructure.membership, fst.pair, snd.pair]
+        exact ⟨pair, holds⟩
+      have shape : fst((a, b)) :: snd((a, b)) :: [] = a :: b :: []
+        rw [fst.pair, snd.pair]
+      exact pairLists.membership.backward at lessOfStructure(M), a :: b :: [] with ⟨(a, b), member, shape⟩
+    . intro listedIn
+      obtain ⟨q, hq, same⟩ := pairLists.membership.forward with listedIn
+      obtain ⟨_, qHolds⟩ := lessOfStructure.membership.forward with hq
+      rw same at qHolds
+      exact qHolds
+  have universe : Structure.universe(orderedRingStructure(ringOfStructure(M), lessOfStructure(M))) =
+      Structure.universe(M)
+    rw [universeR, carrier]
+  unfold Isomorphism
+  constructor
+  . refine ⟨structure, structureR, ?_, funcs, rels⟩
+    rw universe
+    exact identity.injective
+  . rw universe
+    exact identity.surjective
+
+-- A model of the real closed field axioms satisfies the sentences of the
+-- ordered structure of its ring, which is a real closed field.
+theorem rcfAxioms.model_ordered (M : Set)
+  requires model : ModelOf(orderedRingSignature, M, rcfAxioms)
+  shows RealClosedField(ringOfStructure(M), lessOfStructure(M)) ∧
+    ElementarilyEquivalent(orderedRingSignature, M,
+      orderedRingStructure(ringOfStructure(M), lessOfStructure(M)))
+proof
+  have kept := model
+  obtain ⟨structure, _⟩ := kept
+  have closed := (rcfAxioms.models_iff with structure).forward with model
+  have parts := closed
+  obtain ⟨ordered, _⟩ := parts
+  have field := ordered.left
+  have ring : Ring(ringOfStructure(M)) by typecheck
+  have iso := orderedRingStructure.of_model with structure, ring
+  have isomorphic : Isomorphic(orderedRingSignature, M,
+      orderedRingStructure(ringOfStructure(M), lessOfStructure(M))) :=
+    ⟨identity(Structure.universe(M)), iso⟩
+  exact ⟨closed, (Isomorphic.elementarily_equivalent with isomorphic)⟩
+
+-- Tarski's theorem: the theory of real closed fields is complete.
+theorem realClosedFields.complete
+  shows Complete(orderedRingSignature, rcfAxioms)
+proof
+  have theory := rcfAxioms.theory
+  have realModel := rcfAxioms.real_closed with reals.real_closed
+  have satisfiable : Satisfiable(orderedRingSignature, rcfAxioms) :=
+    ⟨orderedRingStructure(realRing, realLess), realModel⟩
+  apply (Complete.iff_equivalent_models with theory, satisfiable).backward
+  intros M N modelM modelN
+  obtain ⟨closedM, equivalentM⟩ := rcfAxioms.model_ordered with modelM
+  obtain ⟨closedN, equivalentN⟩ := rcfAxioms.model_ordered with modelN
+  have fields : ElementarilyEquivalent(orderedRingSignature,
+      orderedRingStructure(ringOfStructure(M), lessOfStructure(M)),
+      orderedRingStructure(ringOfStructure(N), lessOfStructure(N)))
+    apply ElementarilyEquivalent.iff.backward
+    intros σ hσ
+    exact RealClosedField.transfer with hσ, closedM, closedN
+  have first := ElementarilyEquivalent.transitive with equivalentM, fields
+  exact ElementarilyEquivalent.transitive with first, (ElementarilyEquivalent.symmetric with equivalentN)
+
+-- Quantifier elimination. For each term t of φ, with the variables outside
+-- φ read as 0, the atoms t = 0 and 0 < t fix the sign of t; the types of
+-- those atoms realized together with φ in some real closed field are a
+-- set, and the formula saying that the type is one of them is equivalent
+-- to φ.
+def positiveAtoms (V T : Set) : Set := {lessF(zeroT, termZero(V, t)) | t ∈ T}
+def signAtoms (V T : Set) : Set := zeroAtoms(V, T) ∪ positiveAtoms(V, T)
+
+def rcfTypes (φ A : Set) : Set :=
+  {P ∈ 𝒫(A) | ∃ R, ∃ lt, ∃ s, RealClosedField(R, lt) ∧
+    s ∈ assignments(orderedRingStructure(R, lt)) ∧
+    typeOf(orderedRingStructure(R, lt), s, A) = P ∧ orderedRingStructure(R, lt) ⊨ φ[s]}
+
+theorem signAtoms.atoms (V T : Set)
+  requires terms : T ⊆ ringTerms
+  requires finite : Finite(T)
+  shows Atoms(orderedRingSignature, V, signAtoms(V, T)) ∧ Finite(signAtoms(V, T))
+proof
+  obtain ⟨zeroVars, _⟩ := termVars.builders at zeroT, zeroT
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have variable := terms.var at orderedRingSignature, 0 with zeroNat
+  obtain ⟨zeroTerm, _⟩ := terms.builders with variable, variable
+  have atoms : Atoms(orderedRingSignature, V, signAtoms(V, T))
+    intros α hα
+    simp [signAtoms] at hα
+    cases hα with isZero | isPositive
+    . simp [zeroAtoms] at isZero
+      obtain ⟨t, ht, same⟩ := isZero
+      rw ← same
+      have zeroed := termZero.term at V with t, (terms with t, ht)
+      unfold ringTerms at zeroed
+      have tTerm := terms with t, ht
+      unfold ringTerms at tTerm
+      have datatypeT := terms.datatype with tTerm
+      unfold equalsF
+      refine ⟨(formulas.eq with zeroed, zeroTerm), ?_, ?_⟩
+      . rw quantifierCount
+      . rw [freeVars, zeroVars, union2.right_empty]
+        exact termZero.vars at V, t with datatypeT
+    . simp [positiveAtoms] at isPositive
+      obtain ⟨t, ht, same⟩ := isPositive
+      rw ← same
+      have zeroed := termZero.term at V with t, (terms with t, ht)
+      unfold ringTerms at zeroed
+      have tTerm := terms with t, ht
+      unfold ringTerms at tTerm
+      have datatypeT := terms.datatype with tTerm
+      have inside := termZero.vars at V, t with datatypeT
+      refine ⟨(lessF.formula with zeroTerm, zeroed), ?_, ?_⟩
+      . unfold lessF
+        rw quantifierCount
+      . unfold lessF
+        rw [freeVars, termVars, termVars, termVars, zeroVars]
+        intros i hi
+        simp at hi
+        exact inside with i, hi
+  refine ⟨atoms, ?_⟩
+  have functionZero : (u ∈ T ↦ equalsF(termZero(V, u), zeroT)) : T → zeroAtoms(V, T)
+    have values : ∀ t ∈ T, equalsF(termZero(V, t), zeroT) ∈ zeroAtoms(V, T)
+      intros t ht
+      simp [zeroAtoms, ht]
+    typecheck
+  have coversZero : ∀ y ∈ zeroAtoms(V, T), ∃ t ∈ T, y = (u ∈ T ↦ equalsF(termZero(V, u), zeroT))(t)
+    intros y hy
+    simp [zeroAtoms] at hy
+    obtain ⟨t, ht, same⟩ := hy
+    refine ⟨t, ht, ?_⟩
+    simp [ht, same]
+  have finiteZero := Finite.covered at T, zeroAtoms(V, T), (u ∈ T ↦ equalsF(termZero(V, u), zeroT))
+    with finite, functionZero, coversZero
+  have functionPositive : (u ∈ T ↦ lessF(zeroT, termZero(V, u))) : T → positiveAtoms(V, T)
+    have values : ∀ t ∈ T, lessF(zeroT, termZero(V, t)) ∈ positiveAtoms(V, T)
+      intros t ht
+      simp [positiveAtoms, ht]
+    typecheck
+  have coversPositive : ∀ y ∈ positiveAtoms(V, T), ∃ t ∈ T,
+      y = (u ∈ T ↦ lessF(zeroT, termZero(V, u)))(t)
+    intros y hy
+    simp [positiveAtoms] at hy
+    obtain ⟨t, ht, same⟩ := hy
+    refine ⟨t, ht, ?_⟩
+    simp [ht, same]
+  have finitePositive := Finite.covered at T, positiveAtoms(V, T),
+    (u ∈ T ↦ lessF(zeroT, termZero(V, u))) with finite, functionPositive, coversPositive
+  unfold signAtoms
+  exact Finite.union with finiteZero, finitePositive
+
+-- Two assignments with the same type give each term the same sign, the
+-- variables outside V read as 0.
+theorem signAtoms.agree (V T R lt s R' lt' s' : Set)
+  requires closed : RealClosedField(R, lt)
+  requires assignment : s ∈ assignments(orderedRingStructure(R, lt))
+  requires closed' : RealClosedField(R', lt')
+  requires assignment' : s' ∈ assignments(orderedRingStructure(R', lt'))
+  requires terms : T ⊆ ringTerms
+  requires same : typeOf(orderedRingStructure(R, lt), s, signAtoms(V, T)) =
+    typeOf(orderedRingStructure(R', lt'), s', signAtoms(V, T))
+  shows SignAgree(T, R, lt, zeroOutside(orderedRingStructure(R, lt), s, V), R', lt',
+    zeroOutside(orderedRingStructure(R', lt'), s', V))
+proof
+  have holdsSame : ∀ α ∈ signAtoms(V, T),
+      orderedRingStructure(R, lt) ⊨ α[s] ↔ orderedRingStructure(R', lt') ⊨ α[s']
+    intros α hα
+    constructor
+    . intro holds
+      have inType : α ∈ typeOf(orderedRingStructure(R, lt), s, signAtoms(V, T))
+        simp [typeOf, hα, holds]
+      rw same at inType
+      simp [typeOf] at inType
+      exact inType.right
+    . intro holds
+      have inType : α ∈ typeOf(orderedRingStructure(R', lt'), s', signAtoms(V, T))
+        simp [typeOf, hα, holds]
+      rw ← same at inType
+      simp [typeOf] at inType
+      exact inType.right
+  unfold SignAgree
+  intros t ht
+  have term := terms with t, ht
+  have zeroMember : equalsF(termZero(V, t), zeroT) ∈ signAtoms(V, T)
+    simp [signAtoms, zeroAtoms, ht]
+  have positiveMember : lessF(zeroT, termZero(V, t)) ∈ signAtoms(V, T)
+    simp [signAtoms, positiveAtoms, ht]
+  have zeroIff := holdsSame with equalsF(termZero(V, t), zeroT), zeroMember
+  rw [(signAtom.zero_holds at R, lt, s, V, t with closed, assignment, term),
+    (signAtom.zero_holds at R', lt', s', V, t with closed', assignment', term)] at zeroIff
+  have positiveIff := holdsSame with lessF(zeroT, termZero(V, t)), positiveMember
+  rw [(signAtom.positive_holds at R, lt, s, V, t with closed, assignment, term),
+    (signAtom.positive_holds at R', lt', s', V, t with closed', assignment', term)] at positiveIff
+  exact signOf.determined with zeroIff, positiveIff
+
+-- [Thm. 2.2.18] Real closed fields admit quantifier elimination.
+theorem realClosedFields.quantifier_elimination (φ : Set)
+  requires formula : φ ∈ formulas(orderedRingSignature)
+  shows ∃ ψ ∈ formulas(orderedRingSignature), quantifierCount(ψ) = 0 ∧ freeVars(ψ) ⊆ freeVars(φ) ∧
+    (∀ R, ∀ lt, RealClosedField(R, lt) → ∀ s ∈ assignments(orderedRingStructure(R, lt)),
+      orderedRingStructure(R, lt) ⊨ φ[s] ↔ orderedRingStructure(R, lt) ⊨ ψ[s])
+proof
+  obtain ⟨_, naturals⟩ := freeVars.finite with formula
+  have datatype := formulas.datatype with formula
+  obtain ⟨finite, terms, decides⟩ := (signTerms.decides at φ with datatype) with formula
+  have zeroNat : 0 ∈ ℕ by typecheck
+  have variable := terms.var at orderedRingSignature, 0 with zeroNat
+  obtain ⟨zeroIn, _⟩ := terms.builders with variable, variable
+  obtain ⟨atoms, finiteA⟩ := signAtoms.atoms at freeVars(φ), signTerms(φ) with terms, finite
+  have types : rcfTypes(φ, signAtoms(freeVars(φ), signTerms(φ))) ⊆
+      𝒫(signAtoms(freeVars(φ), signTerms(φ)))
+    intros P hP
+    exact (rcfTypes.membership.forward with hP).left
+  obtain ⟨ψ, hψ, count, vars, reads⟩ := types.formula at orderedRingSignature, freeVars(φ),
+    signAtoms(freeVars(φ), signTerms(φ)), rcfTypes(φ, signAtoms(freeVars(φ), signTerms(φ))) with
+    zeroIn, finiteA, atoms, types
+  refine ⟨ψ, hψ, count, vars, ?_⟩
+  intros R lt closed s assignment
+  rw (reads with orderedRingStructure(R, lt), s, assignment)
+  obtain ⟨_, _, _, structure, _⟩ := rcf.setup with closed
+  obtain ⟨s0In, s0Agree⟩ := zeroOutside.assignment at orderedRingSignature,
+    orderedRingStructure(R, lt), s, freeVars(φ) with structure, zeroIn, assignment, naturals
+  have toZero : orderedRingStructure(R, lt) ⊨ φ[s] ↔
+      orderedRingStructure(R, lt) ⊨ φ[zeroOutside(orderedRingStructure(R, lt), s, freeVars(φ))]
+    apply Satisfies.coincidence with structure, formula, assignment, s0In
+    intros i hi
+    symm
+    exact s0Agree with i, hi
+  constructor
+  . intro holds
+    have sub : typeOf(orderedRingStructure(R, lt), s, signAtoms(freeVars(φ), signTerms(φ))) ⊆
+        signAtoms(freeVars(φ), signTerms(φ))
+      intros α hα
+      simp [typeOf] at hα
+      exact hα.left
+    have inPower := powerset.membership.backward with sub
+    apply rcfTypes.membership.backward
+    exact ⟨inPower, R, lt, s, closed, assignment, rfl, holds⟩
+  . intro member
+    obtain ⟨_, R', lt', s', closed', assignment', sameType, holds'⟩ := rcfTypes.membership.forward
+      with member
+    obtain ⟨_, _, _, structure', _⟩ := rcf.setup with closed'
+    obtain ⟨s0In', s0Agree'⟩ := zeroOutside.assignment at orderedRingSignature,
+      orderedRingStructure(R', lt'), s', freeVars(φ) with structure', zeroIn, assignment', naturals
+    have toZero' : orderedRingStructure(R', lt') ⊨ φ[s'] ↔
+        orderedRingStructure(R', lt') ⊨ φ[zeroOutside(orderedRingStructure(R', lt'), s', freeVars(φ))]
+      apply Satisfies.coincidence with structure', formula, assignment', s0In'
+      intros i hi
+      symm
+      exact s0Agree' with i, hi
+    have agree := signAtoms.agree at freeVars(φ), signTerms(φ), R', lt', s', R, lt, s with closed',
+      assignment', closed, assignment, terms, sameType
+    have holds0' := toZero'.forward with holds'
+    unfold SignDecides at decides
+    have holds0 := decides with R', lt', R, lt,
+      zeroOutside(orderedRingStructure(R', lt'), s', freeVars(φ)),
+      zeroOutside(orderedRingStructure(R, lt), s, freeVars(φ)), closed', closed, s0In', s0In,
+      agree, holds0'
+    exact toZero.backward with holds0
+
+-- [Thm. 2.2.16] In particular one existential quantifier is eliminated.
+theorem realClosedFields.eliminate_exists (x φ : Set)
+  requires xNat : x ∈ ℕ
+  requires formula : φ ∈ formulas(orderedRingSignature)
+  shows ∃ ψ ∈ formulas(orderedRingSignature), quantifierCount(ψ) = 0 ∧
+    freeVars(ψ) ⊆ freeVars(φ) ∖ {x} ∧
+    (∀ R, ∀ lt, RealClosedField(R, lt) → ∀ s ∈ assignments(orderedRingStructure(R, lt)),
+      orderedRingStructure(R, lt) ⊨ Formula.ex(x, φ)[s] ↔ orderedRingStructure(R, lt) ⊨ ψ[s])
+proof
+  have member := formulas.ex_iff.backward with ⟨xNat, formula⟩
+  obtain ⟨ψ, hψ, count, vars, same⟩ := realClosedFields.quantifier_elimination with member
+  rw freeVars at vars
+  exact ⟨ψ, hψ, count, vars, same⟩
 
 -- The payoff: what holds in some real closed field holds in ℝ.
 theorem RealClosedField.transfer_to_reals (σ R lt : Set)
@@ -92,7 +1164,7 @@ theorem RealClosedField.transfer_to_reals (σ R lt : Set)
   requires holds : orderedRingStructure(R, lt) ⊨ σ
   shows orderedRingStructure(realRing, realLess) ⊨ σ
 proof
-  sorry
+  exact (RealClosedField.transfer with sentence, closed, reals.real_closed).forward with holds
 
 -- *ℝ ≡ ℝ as ordered fields a second way: both are real closed. Unlike
 -- hyperField.elementarily_equivalent, which is Łoś, this uses no property
@@ -102,4 +1174,6 @@ theorem hyperreals.elementarily_equivalent_reals_ordered_field (U : Set)
   shows ElementarilyEquivalent(orderedRingSignature, orderedRingStructure(realRing, realLess),
     orderedRingStructure(hyperField(U), hyperLess(U)))
 proof
-  sorry
+  apply ElementarilyEquivalent.iff.backward
+  intros σ hσ
+  exact RealClosedField.transfer with hσ, reals.real_closed, (hyperField.real_closed with free)
