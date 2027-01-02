@@ -307,8 +307,8 @@ theorem ACF0.transfer (σ K K' : Set)
   shows ringStructure(K) ⊨ σ ↔ ringStructure(K') ⊨ σ
 ```
 
-The library proves completeness by quantifier elimination, with the Muchnik
-method (Passmore variant). It follows my PhD thesis,
+The library proves the transfer with the Muchnik method (Passmore variant),
+the method behind quantifier elimination for these fields. It follows my PhD thesis,
 [*Combined Decision Procedures for Nonlinear Arithmetics, Real and Complex*](https://www.cl.cam.ac.uk/~gp351/passmore-phd-thesis.pdf)
 (University of Edinburgh, 2011), §2.1.3, which worked out details that
 Muchnik's paper left open. A quantifier-free formula in one variable x
@@ -318,10 +318,12 @@ records, in a *root diagram*, which of them vanish at each root and at one
 point that is a root of none. The diagram of the closure is computed from
 the diagram of its lower-degree part, by counting the new roots of each
 polynomial with the fundamental theorem of algebra and their multiplicities
-with derivatives. It depends only on the parameters, so ∃x φ is equivalent
-to a quantifier-free condition on them. A quantifier-free sentence compares
-integer numerals, and every field of characteristic 0 decides it alike, so
-the theory is complete (`acf0.complete`). The proof is effective and uses no
+with derivatives. So whether ∃x φ holds depends only on which of finitely
+many terms in the parameters vanish: the coefficients of the constant
+members of the closure. Read this way, by induction on the formula, every
+formula is decided by finitely many terms, and in a sentence those terms
+have no variables left: they are integers n·1 − m·1, which vanish alike in
+every field of characteristic 0. That is `ACF0.transfer`. The proof uses no
 Choice.
 
 With that, the theorem for ℂ is a degree bound and one application:
