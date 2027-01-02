@@ -286,8 +286,8 @@ the kernel accepts it. Solutions are at the end of each chapter.
 *Mathematics in Grace17* is © 2027 Grant Olney Passmore. It is free to
 read here, and you are warmly invited to link to it, share it, and quote it
 with attribution. The book's text and figures are not under the Apache
-License that covers Grace17's code, because I hope one day to publish a
-finished edition in print.
+License that covers Grace17's code, because the book is also published in
+print.
 
 The Grace17 code in the examples is a different matter: it is released
 under the Apache License 2.0, like the rest of Grace17, so copy it, adapt
@@ -296,18 +296,6 @@ it, and build on it freely.
 This is version {{book.version}} of the book, last revised {{book.revised}}.
 The book grows with Grace17 and Cumulus: the date moves with every change,
 and the version number with each new edition.
-
-## Copyright
-
-*Mathematics in Grace17* is © 2027 Grant Olney Passmore. It is free to
-read here, and you are warmly invited to link to it, share it, and quote it
-with attribution. The book's text and figures are not under the Apache
-License that covers Grace17's code, because I hope one day to publish a
-finished edition in print.
-
-The Grace17 code in the examples is a different matter: it is released
-under the Apache License 2.0, like the rest of Grace17, so copy it, adapt
-it, and build on it freely.
 
 ## Citing this book
 
