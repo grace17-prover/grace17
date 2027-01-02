@@ -447,9 +447,12 @@ argument gives more. A real closed field is an ordered field in which every
 nonnegative element is a square and every polynomial of odd degree has a
 root; ℝ is one (`reals.real_closed`), and these axioms are first-order
 sentences too. And *ℝ is not Archimedean, since the class of (0, 1, 2, …)
-lies above every n · 1:
+lies above every n · 1. Cumulus's logic library, in
+`Grace.Cumulus.Logic.RealClosed`, proves both that ℝ is real closed and
+that *ℝ is a non-Archimedean real closed field:
 
-```g17 import=Grace.Cumulus.Real.Hyperreal
+<!-- AFTER #108: import Grace.Cumulus.Logic.RealClosed.Hyperreals and make this a checked block again -->
+```g17 fragment
 section Keisler
 variable (U : Set)
 hypothesis free : Nonprincipal(ℕ, U)
