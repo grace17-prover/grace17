@@ -2,8 +2,11 @@
 
 *Chapter 1 of [Mathematics in Grace17](mathematics.md).*
 
-This chapter shows how a theorem is written, checked, and read, and the
-loop of writing a proof against its goals.
+This chapter is a brief tour of how mathematics is done in Grace17: how
+you state a conjecture, prove it step by step against its goals, and read
+what the kernel checked. If you already use a proof assistant such as Lean,
+Isabelle or ACL2, the chapter ends with a short comparison of concepts and
+techniques to help you get started.
 
 ## A first theorem
 
