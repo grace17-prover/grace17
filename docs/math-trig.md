@@ -295,7 +295,7 @@ prove it.
 
 ```g17 import=Grace.Cumulus.Real,Grace.Cumulus.Complex.TrigZeros
 theorem cos_pi
-  shows realCos(realPi) = -1
+  shows realCos(realPi) = -(1:R)
 proof
   have double : 2 * realHalfPi = realHalfPi + realHalfPi by ring
   unfold realPi
@@ -410,6 +410,7 @@ exponential are the same kind of object:
 section Circle
 notation ring ℂ := (ℂ, complexAdd, complexZero, complexNeg,
   complexMul, complexOne)
+notation ring R := (ℝ, realAdd, realZero, realNeg, realMul, realOne)
 
 theorem circle_point (a b : Real)
   requires unit : a * a + b * b = 1
@@ -427,6 +428,9 @@ end Circle
 
 After `complexExp.euler` the goal is `(realCos(θ), realSin(θ)) = (a, b)`,
 and the two rewrites by `cosine` and `sine` make the sides identical.
+The section names both rings, the complex numbers for `ℂ[…]` and the reals
+for the rest, so the premise `a * a + b * b = 1` about the real `a` and `b`
+reads in ℝ.
 
 *Try it.* Add the bounds to the statement, `-realPi < θ ∧ θ ≤ realPi ∧ …`,
 and extend the proof with `lower` and `upper`. Then use
@@ -600,7 +604,7 @@ proof
   have sinPositive := realSin.positive_small with positive, small
   have nonnegative : 0 ≤ realSin(realHalfPi) by linarith
   have oneNonnegative : (0:R) ≤ 1 by linarith
-  have squares : realSin(realHalfPi) * realSin(realHalfPi) = 1 * 1 by
+  have squares : realSin(realHalfPi) * realSin(realHalfPi) = (1:R) * 1 by
     linear_combination identity
   exact realMulValue.eq_of_square_eq with nonnegative, oneNonnegative, squares
 ```
