@@ -1,0 +1,456 @@
+-- The Gale–Stewart theorem: every infinite game whose winning set for I is
+-- open is determined. The positions from which I can force a win are the
+-- least fixed point of a monotone operator (Knaster–Tarski); I wins from
+-- them, and II wins by staying outside them.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.GameTheory.GaleStewart
+import InfiniteGame
+import FixedPoint.KnasterTarski
+import Set.ChoiceFunctions
+import Set.Ordinal.Basic
+
+-- Every play in W has a beginning all of whose continuations are in W.
+predicate OpenPlays (A W : Set) :=
+  W ⊆ plays(A) ∧ ∀ x ∈ W, ∃ n ∈ ℕ, cylinder(A, restrict(x, n)) ⊆ W
+
+-- p is forced from X when it has already won, or I moves and has a move
+-- into X, or II moves and every move lands in X.
+def forceStep (A W X : Set) : Set :=
+  { p ∈ finSeqs(A) | cylinder(A, p) ⊆ W ∨
+    (Even(domain(p)) ∧ (∃ a ∈ A, snoc(A, p, a) ∈ X)) ∨
+    (Odd(domain(p)) ∧ (∀ a ∈ A, snoc(A, p, a) ∈ X)) }
+
+defgraph forceOperator (A W : Set) (X ∈ 𝒫(finSeqs(A))) : 𝒫(finSeqs(A)) := forceStep(A, W, X)
+proof
+  apply powerset.membership_iff.backward
+  intros q hq
+  have parts := forceStep.membership.forward with hq
+  exact parts.left
+
+theorem forceOperator.monotone (A W : Set)
+  shows MonotoneOnSubsets(forceOperator(A, W), finSeqs(A))
+proof
+  have function := forceOperator.function at A, W
+  constructor
+  . exact function
+  . intros X hX Y hY smaller
+    have xValue := forceOperator.value at A, W, X with hX
+    have yValue := forceOperator.value at A, W, Y with hY
+    rw [xValue, yValue]
+    intros q hq
+    obtain ⟨inSeqs, cases⟩ := forceStep.membership.forward with hq
+    apply forceStep.membership.backward
+    constructor
+    . exact inSeqs
+    . rcases cases with won | firstMoves | secondMoves
+      . left
+        exact won
+      . right
+        left
+        obtain ⟨even, a, ha, into⟩ := firstMoves
+        refine ⟨even, a, ha, ?_⟩
+        exact smaller with into
+      . right
+        right
+        obtain ⟨odd, all⟩ := secondMoves
+        constructor
+        . exact odd
+        . intros a ha
+          exact smaller with (all with a, ha)
+
+-- The positions from which I can force a win.
+def forcedPositions (A W : Set) : Set := leastFixedPoint(forceOperator(A, W), finSeqs(A))
+
+theorem forcedPositions.fixed (A W : Set)
+  shows forceStep(A, W, forcedPositions(A, W)) = forcedPositions(A, W)
+proof
+  have monotone := forceOperator.monotone at A, W
+  have fixed := leastFixedPoint.fixed with monotone
+  have subset := leastFixedPoint.subset with monotone
+  have member := powerset.membership_iff.backward with subset
+  have value := forceOperator.value at A, W, leastFixedPoint(forceOperator(A, W), finSeqs(A)) with member
+  rw value at fixed
+  unfold forcedPositions
+  exact fixed
+
+theorem forcedPositions.step (A W q : Set)
+  requires forced : q ∈ forceStep(A, W, forcedPositions(A, W))
+  shows q ∈ forcedPositions(A, W)
+proof
+  have fixed := forcedPositions.fixed at A, W
+  rwa fixed at forced
+
+-- II's strategy: from a position outside the forced positions, a move that
+-- stays outside when there is one.
+def escapes (A W r : Set) : Set := { a ∈ A | ¬snoc(A, r, a) ∈ forcedPositions(A, W) }
+def avoidValue (A W c a0 r : Set) : Set := if escapes(A, W, r) = ∅ then a0 else c[escapes(A, W, r)]
+
+defgraph avoidStrategy (A W c a0 : Set) (r ∈ finSeqs(A)) : A := avoidValue(A, W, c, a0, r)
+requires choice : SubsetChoice(c, A)
+requires ha0 : a0 ∈ A
+proof
+  unfold avoidValue
+  split
+  . exact ha0
+  . have subset : escapes(A, W, r) ⊆ A
+      intros a ha
+      have parts := escapes.membership.forward with ha
+      exact parts.left
+    have inhabited := Nonempty.of_ne_empty with h
+    have chosen := SubsetChoice.member with choice, subset, inhabited
+    exact subset with chosen
+
+-- Following II's strategy from an unforced position, the play never reaches
+-- a forced position.
+theorem avoidStrategy.stays_out (A W c a0 p x : Set) (n : Nat)
+  requires choice : SubsetChoice(c, A)
+  requires ha0 : a0 ∈ A
+  requires hp : p ∈ finSeqs(A)
+  requires outside : ¬p ∈ forcedPositions(A, W)
+  requires hx : x ∈ cylinder(A, p)
+  requires consistent : ConsistentII(avoidStrategy(A, W, c, a0), x, p)
+  shows domain(p) ⊆ n → ¬restrict(x, n) ∈ forcedPositions(A, W)
+proof
+  obtain ⟨play, through⟩ := cylinder.membership.forward with hx
+  obtain ⟨lengthNat, pFunction⟩ := finSeqs.length with hp
+  have lengthTyped := nat.omega.backward with lengthNat
+  have same := restrict.of_prefix with play, hp, through
+  have xFunction := plays.function with play
+  have lengthOrdinal := Ordinal.natural at domain(p)
+  induction n
+  | zero =>
+    intro sub
+    have lower := empty.subset at domain(p)
+    rw ← nat.zero at lower
+    have empty : domain(p) = 0 by exact Subset.antisymmetric with sub, lower
+    rw ← empty
+    rwa same
+  | succ(k) using ih =>
+    intro sub
+    have kNat : Nat(k) by typecheck
+    have kOrdinal := Ordinal.natural at k
+    have successor := next.natural at k
+    have compare := Ordinal.subset_or_member with lengthOrdinal, kOrdinal
+    cases compare with below | above
+    . have previous := ih with below
+      obtain ⟨rFunction, rMember, rDomain, rInside⟩ := restrict.play at A, x, k with play
+      have step := restrict.next at A, x, k with play
+      have kIn := nat.omega.forward with kNat
+      have xk := FunctionBetween.apply_closed with xFunction, kIn
+      rw [successor, step]
+      intro forcedNext
+      apply previous
+      apply forcedPositions.step
+      apply forceStep.membership.backward
+      constructor
+      . exact rMember
+      . rw rDomain
+        have parity := parity.exhaustive at k
+        cases parity with even | odd
+        . right
+          left
+          refine ⟨even, x(k), xk, forcedNext⟩
+        . right
+          right
+          constructor
+          . exact odd
+          . intros a ha
+            by_contra notForced
+            have escape : a ∈ escapes(A, W, restrict(x, k))
+              exact escapes.membership.backward with ⟨ha, notForced⟩
+            have nonempty : escapes(A, W, restrict(x, k)) ≠ ∅
+              intro empty
+              rw empty at escape
+              exact set.empty with escape
+            have move := consistent with k, kIn, odd, below
+            have value := avoidStrategy.value at A, W, c, a0, restrict(x, k) with choice, ha0, rMember
+            unfold avoidValue at value
+            simp [nonempty] at value
+            have subset : escapes(A, W, restrict(x, k)) ⊆ A
+              intros b hb
+              have parts := escapes.membership.forward with hb
+              exact parts.left
+            have inhabited := Nonempty.of_ne_empty with nonempty
+            have chosen := SubsetChoice.member with choice, subset, inhabited
+            rw [← value, ← move] at chosen
+            have chosenParts := escapes.membership.forward with chosen
+            exact chosenParts.right with forcedNext
+    . have nextBelow := Ordinal.member_iff_next_subset.forward at k, domain(p) with kOrdinal, lengthOrdinal, above
+      rw ← successor at nextBelow
+      have equal : domain(p) = succ(k) by exact Subset.antisymmetric with sub, nextBelow
+      rw ← equal
+      rwa same
+
+-- The strategies winning for I from p, and the positions where there is one.
+def winners (A W p : Set) : Set := { σ ∈ strategies(A) | WinsI(A, W, σ, p) }
+def winningPositions (A W : Set) : Set := { p ∈ finSeqs(A) | ∃ σ ∈ strategies(A), WinsI(A, W, σ, p) }
+
+-- σ changed to play a at q.
+def updateValue (σ q a r : Set) : Set := if r = q then a else σ(r)
+
+defgraph strategyUpdate (A σ q a : Set) (r ∈ finSeqs(A)) : A := updateValue(σ, q, a, r)
+requires hσ : σ ∈ strategies(A)
+requires ha : a ∈ A
+proof
+  unfold updateValue
+  split
+  . exact ha
+  . exact strategies.apply with hσ, member
+
+-- After II's move at q, follow a winning strategy chosen for that move.
+def combineValue (A W c q a0 r : Set) : Set :=
+  if domain(q) ∈ domain(r) then c[winners(A, W, snoc(A, q, r(domain(q))))](r) else a0
+
+defgraph strategyCombine (A W c q a0 : Set) (r ∈ finSeqs(A)) : A := combineValue(A, W, c, q, a0, r)
+requires choice : SubsetChoice(c, strategies(A))
+requires ha0 : a0 ∈ A
+requires hq : q ∈ finSeqs(A)
+requires all : ∀ a ∈ A, Nonempty(winners(A, W, snoc(A, q, a)))
+proof
+  unfold combineValue
+  split
+  . obtain ⟨lengthNat, rFunction⟩ := finSeqs.length with member
+    have move := FunctionBetween.apply_closed with rFunction, h
+    have nonempty := all with r(domain(q)), move
+    have subset : winners(A, W, snoc(A, q, r(domain(q)))) ⊆ strategies(A)
+      intros σ hσ
+      have parts := winners.membership.forward with hσ
+      exact parts.left
+    have chosen := SubsetChoice.member with choice, subset, nonempty
+    have strategy := subset with chosen
+    exact strategies.apply with strategy, member
+  . exact ha0
+
+theorem strategyUpdate.strategy (A σ q a : Set)
+  requires hσ : σ ∈ strategies(A)
+  requires ha : a ∈ A
+  shows strategyUpdate(A, σ, q, a) ∈ strategies(A)
+proof
+  have function := strategyUpdate.function at A, σ, q, a with hσ, ha
+  unfold strategies
+  exact functionSpace.mem_iff.backward with function
+
+theorem strategyCombine.strategy (A W c q a0 : Set)
+  requires choice : SubsetChoice(c, strategies(A))
+  requires ha0 : a0 ∈ A
+  requires hq : q ∈ finSeqs(A)
+  requires all : ∀ a ∈ A, Nonempty(winners(A, W, snoc(A, q, a)))
+  shows strategyCombine(A, W, c, q, a0) ∈ strategies(A)
+proof
+  have function := strategyCombine.function at A, W, c, q, a0 with choice, ha0, hq, all
+  unfold strategies
+  exact functionSpace.mem_iff.backward with function
+
+-- Past the move after q, a play's positions are longer than q.
+theorem snoc.later (A q a n : Set)
+  requires hq : q ∈ finSeqs(A)
+  requires ha : a ∈ A
+  requires sub : domain(snoc(A, q, a)) ⊆ n
+  shows domain(q) ⊆ n ∧ domain(q) ∈ n
+proof
+  obtain ⟨snocMember, snocDomain⟩ := snoc.finSeq with hq, ha
+  rw snocDomain at sub
+  constructor
+  . intros z hz
+    have inNext : z ∈ next(domain(q))
+      apply next.membership.backward
+      left
+      exact hz
+    exact sub with z, inNext
+  . have top : domain(q) ∈ next(domain(q))
+      apply next.membership.backward
+      right
+      rfl
+    exact sub with domain(q), top
+
+-- If I moves at q and σ wins after the move a, then σ updated to play a at q
+-- wins from q.
+theorem WinsI.update (A W σ q a : Set)
+  requires hq : q ∈ finSeqs(A)
+  requires even : Even(domain(q))
+  requires ha : a ∈ A
+  requires hσ : σ ∈ winners(A, W, snoc(A, q, a))
+  shows WinsI(A, W, strategyUpdate(A, σ, q, a), q)
+proof
+  intros x hx consistent
+  obtain ⟨play, through⟩ := cylinder.membership.forward with hx
+  obtain ⟨lengthNat, qFunction⟩ := finSeqs.length with hq
+  obtain ⟨σStrategy, σWins⟩ := winners.membership.forward with hσ
+  have same := restrict.of_prefix with play, hq, through
+  have reflexive := Subset.reflexive at domain(q)
+  have move := consistent with domain(q), lengthNat, even, reflexive
+  rw same at move
+  have value := strategyUpdate.value at A, σ, q, a, q with σStrategy, ha, hq
+  unfold updateValue at value
+  simp at value
+  rw value at move
+  have extended := snoc.prefix_of_play with play, hq, through, move
+  have inCylinder : x ∈ cylinder(A, snoc(A, q, a)) by exact cylinder.membership.backward with ⟨play, extended⟩
+  apply σWins with x, inCylinder
+  intros n hn evenN sub
+  obtain ⟨below, top⟩ := snoc.later with hq, ha, sub
+  have moveN := consistent with n, hn, evenN, below
+  have nNat := nat.omega.backward with hn
+  obtain ⟨rFunction, rMember, rDomain, rInside⟩ := restrict.play at A, x, n with play
+  have different : restrict(x, n) ≠ q
+    intro equal
+    rw equal at rDomain
+    rw rDomain at top
+    exact membership.irreflexive with top
+  have valueN := strategyUpdate.value at A, σ, q, a, restrict(x, n) with σStrategy, ha, rMember
+  unfold updateValue at valueN
+  simp [different] at valueN
+  rw [moveN, valueN]
+
+-- If every move of II at q leads to a position where I has a winning
+-- strategy, the combined strategy wins from q.
+theorem WinsI.combine (A W c q a0 : Set)
+  requires choice : SubsetChoice(c, strategies(A))
+  requires ha0 : a0 ∈ A
+  requires hq : q ∈ finSeqs(A)
+  requires all : ∀ a ∈ A, Nonempty(winners(A, W, snoc(A, q, a)))
+  shows WinsI(A, W, strategyCombine(A, W, c, q, a0), q)
+proof
+  intros x hx consistent
+  obtain ⟨play, through⟩ := cylinder.membership.forward with hx
+  obtain ⟨lengthNat, qFunction⟩ := finSeqs.length with hq
+  have xFunction := plays.function with play
+  have move := FunctionBetween.apply_closed with xFunction, lengthNat
+  have extended := snoc.prefix_of_play at A, x, q, x(domain(q)) with play, hq, through, rfl
+  have inCylinder : x ∈ cylinder(A, snoc(A, q, x(domain(q)))) by exact cylinder.membership.backward with ⟨play, extended⟩
+  have nonempty := all with x(domain(q)), move
+  have subset : winners(A, W, snoc(A, q, x(domain(q)))) ⊆ strategies(A)
+    intros σ hσ
+    have parts := winners.membership.forward with hσ
+    exact parts.left
+  have chosen := SubsetChoice.member with choice, subset, nonempty
+  obtain ⟨chosenStrategy, chosenWins⟩ := winners.membership.forward with chosen
+  apply chosenWins with x, inCylinder
+  intros n hn evenN sub
+  obtain ⟨below, top⟩ := snoc.later with hq, move, sub
+  have moveN := consistent with n, hn, evenN, below
+  have nNat := nat.omega.backward with hn
+  obtain ⟨rFunction, rMember, rDomain, rInside⟩ := restrict.play at A, x, n with play
+  have valueN := strategyCombine.value at A, W, c, q, a0, restrict(x, n) with choice, ha0, hq, all, rMember
+  unfold combineValue at valueN
+  have inDomain : domain(q) ∈ domain(restrict(x, n)) by rwa rDomain
+  simp [inDomain] at valueN
+  have restricted := restrict.value at A, x, domain(q), n with play, top
+  rw restricted at valueN
+  rw [moveN, valueN]
+
+theorem forcedPositions.wins_I (A W p : Set)
+  requires inhabited : Nonempty(A)
+  requires hp : p ∈ forcedPositions(A, W)
+  shows ∃ σ ∈ strategies(A), WinsI(A, W, σ, p)
+proof
+  obtain ⟨a0, ha0⟩ := inhabited
+  obtain ⟨c, choice⟩ := SubsetChoice.exists at strategies(A)
+  have subsetS : winningPositions(A, W) ⊆ finSeqs(A)
+    intros q hq
+    have parts := winningPositions.membership.forward with hq
+    exact parts.left
+  have member := powerset.membership_iff.backward with subsetS
+  have value := forceOperator.value at A, W, winningPositions(A, W) with member
+  have prefixed : forceOperator(A, W)(winningPositions(A, W)) ⊆ winningPositions(A, W)
+    rw value
+    intros q hq
+    obtain ⟨hqSeq, cases⟩ := forceStep.membership.forward with hq
+    apply winningPositions.membership.backward
+    constructor
+    . exact hqSeq
+    . rcases cases with won | firstMoves | secondMoves
+      . witness constantFunction(finSeqs(A), A, a0)
+        constructor
+        . exact strategies.constant with ha0
+        . intros x hx consistent
+          exact won with hx
+      . obtain ⟨even, a, ha, into⟩ := firstMoves
+        obtain ⟨snocSeq, σ, σStrategy, σWins⟩ := winningPositions.membership.forward with into
+        have hσ : σ ∈ winners(A, W, snoc(A, q, a)) by exact winners.membership.backward with ⟨σStrategy, σWins⟩
+        witness strategyUpdate(A, σ, q, a)
+        constructor
+        . exact strategyUpdate.strategy with σStrategy, ha
+        . exact WinsI.update with hqSeq, even, ha, hσ
+      . obtain ⟨odd, all⟩ := secondMoves
+        have allWinners : ∀ a ∈ A, Nonempty(winners(A, W, snoc(A, q, a)))
+          intros a ha
+          obtain ⟨snocSeq, σ, σStrategy, σWins⟩ := winningPositions.membership.forward with (all with a, ha)
+          witness σ
+          exact winners.membership.backward with ⟨σStrategy, σWins⟩
+        witness strategyCombine(A, W, c, q, a0)
+        constructor
+        . exact strategyCombine.strategy with choice, ha0, hqSeq, allWinners
+        . exact WinsI.combine with choice, ha0, hqSeq, allWinners
+  have below := leastFixedPoint.below with subsetS, prefixed
+  unfold forcedPositions at hp
+  have inS := below with hp
+  have parts := winningPositions.membership.forward with inS
+  exact parts.right
+
+theorem forcedPositions.wins_II (A W p : Set)
+  requires inhabited : Nonempty(A)
+  requires open : OpenPlays(A, W)
+  requires hp : p ∈ finSeqs(A)
+  requires outside : ¬p ∈ forcedPositions(A, W)
+  shows ∃ τ ∈ strategies(A), WinsII(A, W, τ, p)
+proof
+  obtain ⟨a0, ha0⟩ := inhabited
+  obtain ⟨c, choice⟩ := SubsetChoice.exists at A
+  have function := avoidStrategy.function at A, W, c, a0 with choice, ha0
+  witness avoidStrategy(A, W, c, a0)
+  constructor
+  . unfold strategies
+    exact functionSpace.mem_iff.backward with function
+  . intros x hx consistent inW
+    obtain ⟨play, through⟩ := cylinder.membership.forward with hx
+    obtain ⟨lengthNat, pFunction⟩ := finSeqs.length with hp
+    have lengthTyped := nat.omega.backward with lengthNat
+    have same := restrict.of_prefix with play, hp, through
+    obtain ⟨subW, openness⟩ := open
+    obtain ⟨n, hn, inside⟩ := openness with x, inW
+    have nNat := nat.omega.backward with hn
+    have lengthOrdinal := Ordinal.natural at domain(p)
+    have nOrdinal := Ordinal.natural at n
+    obtain ⟨rFunction, rMember, rDomain, rInside⟩ := restrict.play at A, x, n with play
+    have compare := Ordinal.subset_or_member with nOrdinal, lengthOrdinal
+    cases compare with small | large
+    . have prefix := restrict.monotone at x, n, domain(p) with small
+      rw same at prefix
+      have smaller := cylinder.antitone at A, restrict(x, n), p with prefix
+      have won : cylinder(A, p) ⊆ W by exact Subset.transitive with smaller, inside
+      apply outside
+      apply forcedPositions.step
+      apply forceStep.membership.backward
+      constructor
+      . exact hp
+      . left
+        exact won
+    . have later := Ordinal.member_subset with nOrdinal, large
+      have stays := avoidStrategy.stays_out at A, W, c, a0, p, x, n with choice, ha0, hp, outside, hx, consistent
+      apply stays with later
+      apply forcedPositions.step
+      apply forceStep.membership.backward
+      constructor
+      . exact rMember
+      . left
+        exact inside
+
+-- The strategies are built with choice functions on A and on the strategies.
+-- This cannot be avoided for arbitrary A: open determinacy for every move set
+-- implies the axiom of choice (let I play a nonempty set and II an element).
+theorem galeStewart (A W : Set)
+  requires inhabited : Nonempty(A)
+  requires open : OpenPlays(A, W)
+  shows Determined(A, W)
+proof
+  obtain ⟨empty, emptyDomain⟩ := finSeqs.empty at A
+  by_cases forced : ∅ ∈ forcedPositions(A, W)
+  . left
+    exact forcedPositions.wins_I with inhabited, forced
+  . right
+    exact forcedPositions.wins_II with inhabited, open, empty, forced

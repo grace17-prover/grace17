@@ -63,6 +63,10 @@ test("Cumulus source headers stay approachable", () => {
     // real modules below choice directly, rather than through Analysis.
     // The model theory modules promoted from their blueprint join logic,
     // cardinality, lists, and algebra, and import each directly.
+    // The games of perfect information join well-founded recursion, least
+    // codes, lists, and countability; infinite games join relations,
+    // function spaces, and parity; Gale–Stewart joins them with fixed
+    // points, choice functions, and ordinals.
     const synthesisLimits: Readonly<Record<string, number>> = {
       "/Algebra/MatrixAnnihilator.g17": 4,
       "/Algebra/Polynomial/Nullstellensatz.g17": 8,
@@ -84,6 +88,9 @@ test("Cumulus source headers stay approachable", () => {
       "/Logic/AlgebraicallyClosed/RootPatterns.g17": 5,
       "/Logic/PolynomialMaps.g17": 5,
       "/Logic/AxGrothendieck.g17": 8,
+      "/GameTheory/Zermelo.g17": 4,
+      "/GameTheory/InfiniteGame.g17": 4,
+      "/GameTheory/GaleStewart.g17": 4,
     };
     const synthesisLimit = Object.entries(synthesisLimits).find(([suffix]) => file.endsWith(suffix))?.[1] ?? 3;
     const limit = file.includes("/Real/Analysis/") ? 8 : synthesisLimit;

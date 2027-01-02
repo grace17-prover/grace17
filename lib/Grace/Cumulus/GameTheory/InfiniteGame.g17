@@ -1,0 +1,300 @@
+-- Infinite games of perfect information: plays are functions ℕ → A,
+-- positions are functions n → A, a play passes through a position when it
+-- extends it, and a strategy is a function from positions to moves.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.GameTheory.InfiniteGame
+import Relation.Algebra
+import Set.Function.Space
+import Nat.Parity
+import List.IfThenElse
+
+def finSeqStages (A : Set) : Set := { functionSpace(n, A) | n ∈ ℕ }
+-- The positions: functions from some natural number to A.
+def finSeqs (A : Set) : Set := ⋃ finSeqStages(A)
+-- The plays: functions from ℕ to A.
+def plays (A : Set) : Set := functionSpace(ℕ, A)
+-- The strategies: functions from positions to moves.
+def strategies (A : Set) : Set := functionSpace(finSeqs(A), A)
+-- The plays passing through p.
+def cylinder (A p : Set) : Set := { x ∈ plays(A) | p ⊆ x }
+
+theorem plays.function (A x : Set)
+  requires hx : x ∈ plays(A)
+  shows FunctionBetween(x, ℕ, A)
+proof
+  unfold plays at hx
+  exact functionSpace.mem_iff.forward with hx
+
+theorem finSeqs.membership_iff (A p : Set)
+  shows p ∈ finSeqs(A) ↔ ∃ n ∈ ℕ, p ∈ functionSpace(n, A)
+proof
+  constructor
+  . intro member
+    unfold finSeqs at member
+    obtain ⟨T, hT, inT⟩ := union.membership.forward with member
+    obtain ⟨n, hn, same⟩ := finSeqStages.membership.forward with hT
+    witness n
+    constructor
+    . exact hn
+    . rwa ← same at inT
+  . intro stage
+    obtain ⟨n, hn, inSpace⟩ := stage
+    unfold finSeqs
+    apply union.membership.backward
+    witness functionSpace(n, A)
+    constructor
+    . exact finSeqStages.membership.backward with ⟨n, hn, rfl⟩
+    . exact inSpace
+
+theorem finSeqs.length (A p : Set)
+  requires hp : p ∈ finSeqs(A)
+  shows domain(p) ∈ ℕ ∧ FunctionBetween(p, domain(p), A)
+proof
+  obtain ⟨n, hn, inSpace⟩ := finSeqs.membership_iff.forward with hp
+  have function := functionSpace.mem_iff.forward with inSpace
+  have domainEq := FunctionBetween.domain with function
+  rw domainEq
+  exact ⟨hn, function⟩
+
+theorem finSeqs.of_function (A p : Set) (n : Nat)
+  requires function : p : n → A
+  shows p ∈ finSeqs(A)
+proof
+  have inSpace := functionSpace.mem_iff.backward with function
+  have natural := nat.omega.forward at n with *
+  exact finSeqs.membership_iff.backward with ⟨n, natural, inSpace⟩
+
+-- The position p followed by the move a.
+def snocValue (p a i : Set) : Set := if i = domain(p) then a else p(i)
+defgraph snoc (A p a : Set) (i ∈ next(domain(p))) : A := snocValue(p, a, i)
+requires hp : p ∈ finSeqs(A)
+requires ha : a ∈ A
+proof
+  obtain ⟨lengthNat, pFunction⟩ := finSeqs.length with hp
+  unfold snocValue
+  split
+  . exact ha
+  . have cases := next.membership.forward with member
+    cases cases with inside | same
+    . exact FunctionBetween.apply_closed with pFunction, inside
+    . contradiction
+
+theorem snoc.finSeq (A p a : Set)
+  requires hp : p ∈ finSeqs(A)
+  requires ha : a ∈ A
+  shows snoc(A, p, a) ∈ finSeqs(A) ∧ domain(snoc(A, p, a)) = next(domain(p))
+proof
+  obtain ⟨lengthNat, pFunction⟩ := finSeqs.length with hp
+  have function := snoc.function at A, p, a with hp, ha
+  have domainEq := FunctionBetween.domain with function
+  have lengthTyped := nat.omega.backward with lengthNat
+  have successor := next.natural at domain(p)
+  rw ← successor at function
+  have member := finSeqs.of_function with function
+  exact ⟨member, domainEq⟩
+
+theorem snoc.extends (A p a : Set)
+  requires hp : p ∈ finSeqs(A)
+  requires ha : a ∈ A
+  shows p ⊆ snoc(A, p, a) ∧ snoc(A, p, a)(domain(p)) = a
+proof
+  obtain ⟨lengthNat, pFunction⟩ := finSeqs.length with hp
+  have function := snoc.function at A, p, a with hp, ha
+  have top : domain(p) ∈ next(domain(p))
+    apply next.membership.backward
+    right
+    rfl
+  have topValue := snoc.value at A, p, a, domain(p) with hp, ha, top
+  constructor
+  . intros z hz
+    obtain ⟨i, hi, y, hy, shape, related⟩ := FunctionBetween.member_shape with pFunction, hz
+    have value := FunctionBetween.apply_value with pFunction, hi, related
+    have iNext : i ∈ next(domain(p))
+      apply next.membership.backward
+      left
+      exact hi
+    have iValue := snoc.value at A, p, a, i with hp, ha, iNext
+    have different : i ≠ domain(p)
+      intro same
+      rw same at hi
+      exact membership.irreflexive with hi
+    unfold snocValue at iValue
+    simp [different] at iValue
+    have snocRelated := FunctionBetween.relates_apply with function, iNext
+    rw [iValue, value] at snocRelated
+    rw shape
+    exact snocRelated
+  . rw topValue
+    unfold snocValue
+    simp
+
+theorem restrict.play (A x : Set) (n : Nat)
+  requires hx : x ∈ plays(A)
+  shows FunctionBetween(restrict(x, n), n, A) ∧ restrict(x, n) ∈ finSeqs(A) ∧ domain(restrict(x, n)) = n ∧ restrict(x, n) ⊆ x
+proof
+  have xFunction := plays.function with hx
+  have subset : n ⊆ ℕ
+    intros k hk
+    have kNat := natural.member at n with hk
+    exact nat.omega.forward with kNat
+  have function := restrict.domain_function with xFunction, subset
+  have member := finSeqs.of_function with function
+  have domainEq := FunctionBetween.domain with function
+  have inside : restrict(x, n) ⊆ x
+    intros z hz
+    have parts := restrict.membership.forward with hz
+    exact parts.left
+  exact ⟨function, member, domainEq, inside⟩
+
+theorem restrict.of_prefix (A x p : Set)
+  requires hx : x ∈ plays(A)
+  requires hp : p ∈ finSeqs(A)
+  requires prefix : p ⊆ x
+  shows restrict(x, domain(p)) = p
+proof
+  obtain ⟨lengthNat, pFunction⟩ := finSeqs.length with hp
+  have xFunction := plays.function with hx
+  have lengthTyped := nat.omega.backward with lengthNat
+  obtain ⟨rFunction, rMember, rDomain, rInside⟩ := restrict.play at A, x, domain(p) with hx
+  have subset : domain(p) ⊆ ℕ
+    intros k hk
+    have kNat := natural.member at domain(p) with hk
+    exact nat.omega.forward with kNat
+  have agree : ∀ i ∈ domain(p), restrict(x, domain(p))(i) = p(i)
+    intros i hi
+    have restricted := restrict.domain_apply with xFunction, subset, hi
+    have related := FunctionBetween.relates_apply with pFunction, hi
+    have inX : (i, p(i)) ∈ x by exact prefix with related
+    have iNat := subset with i, hi
+    have value := FunctionBetween.apply_value with xFunction, iNat, inX
+    rw [restricted, value]
+  exact FunctionBetween.ext with rFunction, pFunction, agree
+
+theorem restrict.next (A x : Set) (n : Nat)
+  requires hx : x ∈ plays(A)
+  shows restrict(x, next(n)) = snoc(A, restrict(x, n), x(n))
+proof
+  have xFunction := plays.function with hx
+  obtain ⟨rFunction, rMember, rDomain, rInside⟩ := restrict.play at A, x, n with hx
+  have nNatural := nat.omega.forward at n with *
+  have xn := FunctionBetween.apply_closed with xFunction, nNatural
+  have snocFunction := snoc.function at A, restrict(x, n), x(n) with rMember, xn
+  rw rDomain at snocFunction
+  have successor := next.natural at n
+  obtain ⟨nextFunction, nextMember, nextDomain, nextInside⟩ := restrict.play at A, x, succ(n) with hx
+  rw successor at nextFunction
+  have subset : next(n) ⊆ ℕ
+    rw ← successor
+    intros k hk
+    have kNat := natural.member at succ(n) with hk
+    exact nat.omega.forward with kNat
+  have agree : ∀ i ∈ next(n), restrict(x, next(n))(i) = snoc(A, restrict(x, n), x(n))(i)
+    intros i hi
+    have restricted := restrict.domain_apply with xFunction, subset, hi
+    have hiDomain : i ∈ next(domain(restrict(x, n))) by rwa rDomain
+    have value := snoc.value at A, restrict(x, n), x(n), i with rMember, xn, hiDomain
+    rw [restricted, value]
+    unfold snocValue
+    rw rDomain
+    split
+    . rw h
+    . have cases := next.membership.forward with hi
+      cases cases with inside | same
+      . have small : n ⊆ ℕ
+          intros k hk
+          have kNat := natural.member at n with hk
+          exact nat.omega.forward with kNat
+        have inner := restrict.domain_apply with xFunction, small, inside
+        rw inner
+      . contradiction
+  exact FunctionBetween.ext with nextFunction, snocFunction, agree
+
+-- Player I moves at even times, II at odd times; x follows σ (for I) from
+-- the position p on.
+predicate ConsistentI (σ x p : Set) :=
+  ∀ n ∈ ℕ, Even(n) → domain(p) ⊆ n → x(n) = σ(restrict(x, n))
+predicate ConsistentII (τ x p : Set) :=
+  ∀ n ∈ ℕ, Odd(n) → domain(p) ⊆ n → x(n) = τ(restrict(x, n))
+
+-- σ wins for I from p when every play through p following σ is in W, and
+-- τ wins for II from p when every play through p following τ is outside W.
+predicate WinsI (A W σ p : Set) := ∀ x ∈ cylinder(A, p), ConsistentI(σ, x, p) → x ∈ W
+predicate WinsII (A W τ p : Set) := ∀ x ∈ cylinder(A, p), ConsistentII(τ, x, p) → ¬x ∈ W
+
+predicate Determined (A W : Set) :=
+  (∃ σ ∈ strategies(A), WinsI(A, W, σ, ∅)) ∨ (∃ τ ∈ strategies(A), WinsII(A, W, τ, ∅))
+
+theorem restrict.value (A x i : Set) (n : Nat)
+  requires hx : x ∈ plays(A)
+  requires hi : i ∈ n
+  shows restrict(x, n)(i) = x(i)
+proof
+  have xFunction := plays.function with hx
+  have subset : n ⊆ ℕ
+    intros k hk
+    have kNat := natural.member at n with hk
+    exact nat.omega.forward with kNat
+  exact restrict.domain_apply with xFunction, subset, hi
+
+-- A play through p that plays a next passes through snoc(p, a).
+theorem snoc.prefix_of_play (A x p a : Set)
+  requires hx : x ∈ plays(A)
+  requires hp : p ∈ finSeqs(A)
+  requires prefix : p ⊆ x
+  requires next : x(domain(p)) = a
+  shows snoc(A, p, a) ⊆ x
+proof
+  obtain ⟨lengthNat, pFunction⟩ := finSeqs.length with hp
+  have lengthTyped := nat.omega.backward with lengthNat
+  have same := restrict.of_prefix with hx, hp, prefix
+  have step := restrict.next at A, x, domain(p) with hx
+  rw [same, next] at step
+  obtain ⟨rFunction, rMember, rDomain, rInside⟩ := restrict.play at A, x, succ(domain(p)) with hx
+  have successor := next.natural at domain(p)
+  rw [successor, step] at rInside
+  exact rInside
+
+theorem cylinder.antitone (A p q : Set)
+  requires subset : p ⊆ q
+  shows cylinder(A, q) ⊆ cylinder(A, p)
+proof
+  intros x hx
+  have parts := cylinder.membership.forward with hx
+  obtain ⟨play, through⟩ := parts
+  apply cylinder.membership.backward
+  constructor
+  . exact play
+  . exact Subset.transitive with subset, through
+
+-- The empty position, where every play starts.
+theorem finSeqs.empty (A : Set)
+  shows ∅ ∈ finSeqs(A) ∧ domain(∅) = 0
+proof
+  have function : FunctionBetween(∅, 0, A)
+    rw nat.zero
+    exact FunctionBetween.empty at A
+  have member := finSeqs.of_function at A, ∅, 0 with function
+  have domainEq := FunctionBetween.domain with function
+  exact ⟨member, domainEq⟩
+
+-- Strategies exist when there are moves: play a fixed move everywhere.
+theorem strategies.constant (A a : Set)
+  requires ha : a ∈ A
+  shows constantFunction(finSeqs(A), A, a) ∈ strategies(A)
+proof
+  have function := constantFunction.function at finSeqs(A), A, a with ha
+  unfold strategies
+  exact functionSpace.mem_iff.backward with function
+
+theorem strategies.apply (A σ p : Set)
+  requires hσ : σ ∈ strategies(A)
+  requires hp : p ∈ finSeqs(A)
+  shows σ(p) ∈ A
+proof
+  unfold strategies at hσ
+  have function := functionSpace.mem_iff.forward with hσ
+  exact FunctionBetween.apply_closed with function, hp
