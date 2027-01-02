@@ -47,6 +47,12 @@ theorem length.below_succ (m : Nat)
 proof
   omega
 
+theorem length.long_nonzero (m : Nat)
+  requires long : 1 < m
+  shows m ≠ 0
+proof
+  omega
+
 -- The nearest root of N below ξ and above it, each a set with at most one
 -- element, and the columns there.
 def rootBelow (R lt s N ξ : Set) : Set :=
@@ -114,6 +120,11 @@ proof
         exact none with ⟨x, inG⟩
       . left
         exact singleton.membership.forward with isA
+
+-- The gap of ξ: the points strictly between the nearest roots of N around ξ.
+def gapOf (R lt s N ξ : Set) : Set :=
+  {y ∈ Ring.carrier(R) | (∀ a ∈ rootBelow(R, lt, s, N, ξ), relates(lt, a, y)) ∧
+    (∀ b ∈ rootAbove(R, lt, s, N, ξ), relates(lt, y, b))}
 
 section Signs
 variable (R lt : Set)
@@ -276,6 +287,79 @@ proof
     have productIn : K[a * ringPower(R, a, j)] ∈ K by typecheck
     refine ⟨productIn, ?_⟩
     rw [(signOf.mul with ordered, aIn, inner), innerSign]
+
+theorem OrderedField.below_both (u v : Set)
+  requires uIn : u ∈ K
+  requires vIn : v ∈ K
+  shows ∃ w ∈ K, relates(lt, w, u) ∧ relates(lt, w, v)
+proof
+  have one := OrderedField.one_positive with ordered
+  have order := ordered.right.left
+  have uBelow : relates(lt, K[u - 1], u)
+    have inner : K[u - 1] ∈ K by typecheck
+    apply (OrderedField.less_iff with ordered, inner, uIn).backward
+    have same : K[u - (u - 1)] = K[1] by ring
+    rw same
+    exact one
+  have vBelow : relates(lt, K[v - 1], v)
+    have inner : K[v - 1] ∈ K by typecheck
+    apply (OrderedField.less_iff with ordered, inner, vIn).backward
+    have same : K[v - (v - 1)] = K[1] by ring
+    rw same
+    exact one
+  have uDown : K[u - 1] ∈ K by typecheck
+  have vDown : K[v - 1] ∈ K by typecheck
+  cases (OrderedField.compare with ordered, uIn, vIn) with same | ordered2
+  . refine ⟨K[u - 1], uDown, uBelow, ?_⟩
+    rw ← same
+    exact uBelow
+  . cases ordered2 with uv | vu
+    . exact ⟨K[u - 1], uDown, uBelow, ((StrictLinearOrder.transitive with order) with K[u - 1], uDown, u, uIn, v, vIn, uBelow, uv)⟩
+    . exact ⟨K[v - 1], vDown, ((StrictLinearOrder.transitive with order) with K[v - 1], vDown, v, vIn, u, uIn, vBelow, vu), vBelow⟩
+
+theorem OrderedField.above_both (u v : Set)
+  requires uIn : u ∈ K
+  requires vIn : v ∈ K
+  shows ∃ w ∈ K, relates(lt, u, w) ∧ relates(lt, v, w)
+proof
+  have one := OrderedField.one_positive with ordered
+  have order := ordered.right.left
+  have uAbove : relates(lt, u, K[u + 1])
+    have inner : K[u + 1] ∈ K by typecheck
+    apply (OrderedField.less_iff with ordered, uIn, inner).backward
+    have same : K[u + 1 - u] = K[1] by ring
+    rw same
+    exact one
+  have vAbove : relates(lt, v, K[v + 1])
+    have inner : K[v + 1] ∈ K by typecheck
+    apply (OrderedField.less_iff with ordered, vIn, inner).backward
+    have same : K[v + 1 - v] = K[1] by ring
+    rw same
+    exact one
+  have uUp : K[u + 1] ∈ K by typecheck
+  have vUp : K[v + 1] ∈ K by typecheck
+  cases (OrderedField.compare with ordered, uIn, vIn) with same | ordered2
+  . refine ⟨K[u + 1], uUp, uAbove, ?_⟩
+    rw ← same
+    exact uAbove
+  . cases ordered2 with uv | vu
+    . exact ⟨K[v + 1], vUp, ((StrictLinearOrder.transitive with order) with u, uIn, v, vIn, K[v + 1], vUp, uv, vAbove), vAbove⟩
+    . exact ⟨K[u + 1], uUp, uAbove, ((StrictLinearOrder.transitive with order) with v, vIn, u, uIn, K[u + 1], uUp, vu, uAbove)⟩
+
+-- A nonzero element and its negative have different signs.
+theorem signOf.negate (a : Set)
+  requires aIn : a ∈ K
+  shows signOf(R, lt, K[-a]) = signMul(negativeSign, signOf(R, lt, a))
+proof
+  have negOne : K[-1] ∈ K by typecheck
+  have same : K[-a] = K[-1 * a] by ring
+  rw [same, (signOf.mul with ordered, negOne, aIn)]
+  have oneIn : K[1] ∈ K by typecheck
+  have negative : relates(lt, K[0], K[-(-1)])
+    have back : K[-(-1)] = K[1] by ring
+    rw back
+    exact OrderedField.one_positive with ordered
+  rw (signOf.negative with ordered, negOne, negative)
 
 end Signs
 
@@ -761,3 +845,301 @@ proof
       simp at member
 
 end Single
+
+-- The gaps of N and one polynomial p of at least degree one with nonzero
+-- leading coefficient whose derivative is in N.
+section Gap
+variable (R lt s x N p : Set)
+hypothesis closed : RealClosedField(R, lt)
+hypothesis assignment : s ∈ assignments(orderedRingStructure(R, lt))
+hypothesis polys : N ⊆ parametricPolys(x)
+hypothesis finite : Finite(N)
+hypothesis pPoly : p ∈ parametricPolys(x)
+hypothesis derivativeIn : derivative(p) ∈ N
+hypothesis long : 1 < polyLength(p)
+hypothesis leading : value(orderedRingStructure(R, lt), s, leadingCoefficient(p)) ≠ Ring.zero(R)
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+
+-- A list with a nonzero leading coefficient is somewhere nonzero.
+theorem list.somewhere_nonzero (cs : Set)
+  requires list : List(R.carrier, cs)
+  requires nonempty : cs ≠ []
+  requires lead : lastEntry{R.carrier}(cs) ≠ K[0]
+  shows ∃ y ∈ K, valueAt(R, cs, y) ≠ K[0]
+proof
+  have ordered := closed.left
+  have zeroIn : K[0] ∈ K by typecheck
+  obtain ⟨B, BIn, far⟩ := valueAt.eventually_right at R, lt, cs with ordered, list, nonempty, lead
+  obtain ⟨y, yIn, By, _⟩ := OrderedField.above_both with ordered, BIn, BIn
+  refine ⟨y, yIn, ?_⟩
+  intro zero
+  have positive := far with y, yIn, By
+  rw zero at positive
+  have same : K[0 * lastEntry{R.carrier}(cs)] = K[0]
+    have lIn := lastEntry.member at R.carrier, cs with nonempty
+    ring
+  rw same at positive
+  exact (OrderedField.irreflexive with ordered, zeroIn) with positive
+
+theorem p.facts
+  shows List(R.carrier, specialize(R, lt, s, p)) ∧ specialize(R, lt, s, p) ≠ [] ∧ lastEntry{R.carrier}(specialize(R, lt, s, p)) ≠ K[0] ∧
+    length{R.carrier}(specialize(R, lt, s, p)) = polyLength(p) ∧ ¬Flat(R, lt, s, p) ∧ ¬Flat(R, lt, s, derivative(p)) ∧
+    specialize(R, lt, s, derivative(p)) = valueDerivative(R, specialize(R, lt, s, p))
+proof
+  obtain ⟨ordered, field, characteristic, relation⟩ := sign.setup with closed, assignment
+  obtain ⟨list, size, last⟩ := specialize.poly with closed, assignment, pPoly
+  have pNonempty : p ≠ []
+    intro empty
+    obtain ⟨_, emptyLength⟩ := emptyPoly.poly at x
+    have zero : polyLength(p) = 0
+      rw empty
+      exact emptyLength
+    exact (length.long_nonzero at polyLength(p) with long) with zero
+  have lastValue := last with pNonempty
+  have specNonempty : specialize(R, lt, s, p) ≠ []
+    intro empty
+    have iff := length.nil_iff with list
+    have zero := iff.backward with empty
+    rw size at zero
+    exact (length.long_nonzero at polyLength(p) with long) with zero
+  have specLead : lastEntry{R.carrier}(specialize(R, lt, s, p)) ≠ K[0]
+    rw lastValue
+    exact leading
+  have derivativeSpec := specialize.derivative with field, relation, assignment, pPoly
+  have pNotFlat : ¬Flat(R, lt, s, p)
+    intro flat
+    obtain ⟨y, yIn, nonzero⟩ := list.somewhere_nonzero with closed, assignment, polys, finite, pPoly, derivativeIn, long, leading, list, specNonempty, specLead
+    apply nonzero
+    rw ← (evalPoly.valueAt at R, lt, s, p, y with closed, assignment)
+    exact flat with y, yIn
+  have sizeTwo : length{R.carrier}(specialize(R, lt, s, p)) = succ(succ(polyLength(p) - 2))
+    rw size
+    exact length.two_more at polyLength(p) with long
+  obtain ⟨dSize, dLast⟩ := derivative.last at R, specialize(R, lt, s, p), polyLength(p) - 2 with field, characteristic, sizeTwo
+  have dList := derivative.closed at R, specialize(R, lt, s, p) with field
+  have dNonempty : valueDerivative(R, specialize(R, lt, s, p)) ≠ []
+    intro empty
+    have iff := length.nil_iff with dList
+    have zero := iff.backward with empty
+    rw dSize at zero
+    exact (length.succ_nonzero at polyLength(p) - 2) with zero
+  have natIn := ringNat.closed at R, succ(polyLength(p) - 2) with field
+  have natNonzero := ringNat.nonzero at R, succ(polyLength(p) - 2) with field, characteristic,
+    (length.succ_nonzero at polyLength(p) - 2)
+  have lIn := lastEntry.member at R.carrier, specialize(R, lt, s, p) with specNonempty
+  have dLead : lastEntry{R.carrier}(valueDerivative(R, specialize(R, lt, s, p))) ≠ K[0]
+    rw dLast
+    exact product.nonzero at R, ringNat(R, succ(polyLength(p) - 2)), lastEntry{R.carrier}(specialize(R, lt, s, p)) with field,
+      natIn, lIn, natNonzero, specLead
+  have dNotFlat : ¬Flat(R, lt, s, derivative(p))
+    intro flat
+    obtain ⟨y, yIn, nonzero⟩ := list.somewhere_nonzero with closed, assignment, polys, finite, pPoly, derivativeIn, long, leading, dList, dNonempty, dLead
+    apply nonzero
+    rw [← derivativeSpec, ← (evalPoly.valueAt at R, lt, s, derivative(p), y with closed, assignment)]
+    exact flat with y, yIn
+  exact ⟨list, specNonempty, specLead, size, pNotFlat, dNotFlat, derivativeSpec⟩
+
+-- Points of the gap of ξ lie on the same side of every root as ξ.
+theorem gap.sides (ξ y : Set)
+  requires point : ξ ∈ K
+  requires offRoots : ξ ∉ rootsOf(R, lt, s, N)
+  requires inGap : y ∈ gapOf(R, lt, s, N, ξ)
+  shows ∀ z ∈ rootsOf(R, lt, s, N), (relates(lt, z, y) ↔ relates(lt, z, ξ)) ∧
+    (relates(lt, y, z) ↔ relates(lt, ξ, z))
+proof
+  obtain ⟨ordered, _, _, _⟩ := sign.setup with closed, assignment
+  have order := ordered.right.left
+  simp [gapOf] at inGap
+  obtain ⟨yIn, aboveA, belowB⟩ := inGap
+  intros z zRoot
+  have zIn : z ∈ K
+    simp [rootsOf] at zRoot
+    exact zRoot.left
+  have notξ : z ≠ ξ
+    intro same
+    rw same at zRoot
+    exact offRoots with zRoot
+  have lowerCases := rootBelow.cases with closed, assignment, polys, finite, point
+  have upperCases := rootAbove.cases with closed, assignment, polys, finite, point
+  -- z below ξ forces z below y, and z above ξ forces z above y.
+  have belowForces : relates(lt, z, ξ) → relates(lt, z, y)
+    intro zξ
+    cases lowerCases with none | some
+    . exfalso
+      exact (none.right with z, zRoot) with zξ
+    . obtain ⟨a, aRoot, aSet, aξ, top⟩ := some
+      have aIn : a ∈ K
+        simp [rootsOf] at aRoot
+        exact aRoot.left
+      have ay : relates(lt, a, y)
+        apply aboveA
+        rw aSet
+        simp
+      cases (top with z, zRoot, zξ) with same | less
+      . rw same
+        exact ay
+      . exact (StrictLinearOrder.transitive with order) with z, zIn, a, aIn, y, yIn, less, ay
+  have aboveForces : relates(lt, ξ, z) → relates(lt, y, z)
+    intro ξz
+    cases upperCases with none | some
+    . exfalso
+      exact (none.right with z, zRoot) with ξz
+    . obtain ⟨b, bRoot, bSet, ξb, bottom⟩ := some
+      have bIn : b ∈ K
+        simp [rootsOf] at bRoot
+        exact bRoot.left
+      have yb : relates(lt, y, b)
+        apply belowB
+        rw bSet
+        simp
+      cases (bottom with z, zRoot, ξz) with same | more
+      . rw same
+        exact yb
+      . exact (StrictLinearOrder.transitive with order) with y, yIn, b, bIn, z, zIn, yb, more
+  have sides := (StrictLinearOrder.connected with order) with z, zIn, ξ, point, notξ
+  constructor
+  . constructor
+    . intro zy
+      cases sides with zξ | ξz
+      . exact zξ
+      . exfalso
+        exact (OrderedField.asymmetric with ordered, zIn, yIn, zy) with (aboveForces with ξz)
+    . exact belowForces
+  . constructor
+    . intro yz
+      cases sides with zξ | ξz
+      . exfalso
+        exact (OrderedField.asymmetric with ordered, yIn, zIn, yz) with (belowForces with zξ)
+      . exact ξz
+    . exact aboveForces
+
+theorem gap.not_root (ξ y : Set)
+  requires point : ξ ∈ K
+  requires offRoots : ξ ∉ rootsOf(R, lt, s, N)
+  requires inGap : y ∈ gapOf(R, lt, s, N, ξ)
+  shows y ∉ rootsOf(R, lt, s, N)
+proof
+  obtain ⟨ordered, _, _, _⟩ := sign.setup with closed, assignment
+  have sides := gap.sides with closed, assignment, polys, finite, pPoly, derivativeIn, long, leading, point, offRoots, inGap
+  have yIn : y ∈ K
+    simp [gapOf] at inGap
+    exact inGap.left
+  intro yRoot
+  obtain ⟨below, above⟩ := sides with y, yRoot
+  have notξ : y ≠ ξ
+    intro same
+    rw same at yRoot
+    exact offRoots with yRoot
+  have order := ordered.right.left
+  cases ((StrictLinearOrder.connected with order) with y, yIn, ξ, point, notξ) with yξ | ξy
+  . exact (OrderedField.irreflexive with ordered, yIn) with (below.backward with yξ)
+  . exact (OrderedField.irreflexive with ordered, yIn) with (above.backward with ξy)
+
+theorem gap.self (ξ : Set)
+  requires point : ξ ∈ K
+  requires offRoots : ξ ∉ rootsOf(R, lt, s, N)
+  shows ξ ∈ gapOf(R, lt, s, N, ξ)
+proof
+  simp [gapOf, point]
+  constructor
+  . intros a aBelow
+    simp [rootBelow] at aBelow
+    exact aBelow.right.left
+  . intros b bAbove
+    simp [rootAbove] at bAbove
+    exact bAbove.right.left
+
+-- Gaps are intervals.
+theorem gap.convex (ξ y1 y2 y : Set)
+  requires in1 : y1 ∈ gapOf(R, lt, s, N, ξ)
+  requires in2 : y2 ∈ gapOf(R, lt, s, N, ξ)
+  requires yIn : y ∈ K
+  requires first : ¬relates(lt, y, y1)
+  requires second : ¬relates(lt, y2, y)
+  shows y ∈ gapOf(R, lt, s, N, ξ)
+proof
+  obtain ⟨ordered, _, _, _⟩ := sign.setup with closed, assignment
+  simp [gapOf] at in1
+  simp [gapOf] at in2
+  obtain ⟨y1In, above1, _⟩ := in1
+  obtain ⟨y2In, _, below2⟩ := in2
+  simp [gapOf, yIn]
+  constructor
+  . intros a aBelow
+    have aIn : a ∈ K
+      simp [rootBelow, rootsOf] at aBelow
+      exact aBelow.left.left
+    exact OrderedField.lt_le at R, lt, a, y1, y with ordered, aIn, y1In, yIn, (above1 with a, aBelow), first
+  . intros b bAbove
+    have bIn : b ∈ K
+      simp [rootAbove, rootsOf] at bAbove
+      exact bAbove.left.left
+    exact OrderedField.le_lt at R, lt, y, y2, b with ordered, yIn, y2In, bIn, second, (below2 with b, bAbove)
+
+-- In a gap the derivative of p has no root.
+theorem gap.derivative_nonzero (ξ y : Set)
+  requires point : ξ ∈ K
+  requires offRoots : ξ ∉ rootsOf(R, lt, s, N)
+  requires inGap : y ∈ gapOf(R, lt, s, N, ξ)
+  shows evalPoly(R, lt, s, derivative(p), y) ≠ K[0]
+proof
+  obtain ⟨_, _, _, _, _, dNotFlat, _⟩ := p.facts with closed, assignment, polys, finite, pPoly, derivativeIn, long, leading
+  have notRoot := gap.not_root with closed, assignment, polys, finite, pPoly, derivativeIn, long, leading, point, offRoots, inGap
+  have yIn : y ∈ K
+    simp [gapOf] at inGap
+    exact inGap.left
+  intro zero
+  apply notRoot
+  simp [rootsOf]
+
+-- So p has at most one root in a gap.
+theorem gap.unique_root (ξ r1 r2 : Set)
+  requires point : ξ ∈ K
+  requires offRoots : ξ ∉ rootsOf(R, lt, s, N)
+  requires in1 : r1 ∈ gapOf(R, lt, s, N, ξ)
+  requires in2 : r2 ∈ gapOf(R, lt, s, N, ξ)
+  requires root1 : evalPoly(R, lt, s, p, r1) = K[0]
+  requires root2 : evalPoly(R, lt, s, p, r2) = K[0]
+  shows r1 = r2
+proof
+  obtain ⟨ordered, _, _, _⟩ := sign.setup with closed, assignment
+  obtain ⟨list, nonempty, lead, _, _, _, derivativeSpec⟩ := p.facts with closed, assignment, polys, finite, pPoly, derivativeIn, long, leading
+  have r1In : r1 ∈ K
+    simp [gapOf] at in1
+    exact in1.left
+  have r2In : r2 ∈ K
+    simp [gapOf] at in2
+    exact in2.left
+  -- The derivative has no root strictly between two points of the gap.
+  have between : ∀ u ∈ gapOf(R, lt, s, N, ξ), ∀ v ∈ gapOf(R, lt, s, N, ξ), ∀ c ∈ K,
+      relates(lt, u, c) → relates(lt, c, v) → valueAt(R, valueDerivative(R, specialize(R, lt, s, p)), c) ≠ K[0]
+    intros u uGap v vGap c cIn uc cv
+    have uIn : u ∈ K
+      simp [gapOf] at uGap
+      exact uGap.left
+    have vIn : v ∈ K
+      simp [gapOf] at vGap
+      exact vGap.left
+    have cGap := gap.convex with closed, assignment, polys, finite, pPoly, derivativeIn, long, leading, uGap, vGap, cIn, (OrderedField.asymmetric with ordered, uIn, cIn, uc),
+      (OrderedField.asymmetric with ordered, cIn, vIn, cv)
+    have nonzero := gap.derivative_nonzero with closed, assignment, polys, finite, pPoly, derivativeIn, long, leading, point, offRoots, cGap
+    rw [(evalPoly.valueAt at R, lt, s, derivative(p), c with closed, assignment), derivativeSpec] at nonzero
+    exact nonzero
+  rw (evalPoly.valueAt at R, lt, s, p, r1 with closed, assignment) at root1
+  rw (evalPoly.valueAt at R, lt, s, p, r2 with closed, assignment) at root2
+  cases (OrderedField.compare with ordered, r1In, r2In) with same | ordered2
+  . exact same
+  . exfalso
+    cases ordered2 with less | more
+    . have injective := valueAt.injective_between at R, lt, specialize(R, lt, s, p), r1, r2 with closed, list, nonempty, lead,
+        r1In, r2In, (between with r1, in1, r2, in2)
+      apply (injective with r1, r1In, r2, r2In, (OrderedField.irreflexive with ordered, r1In), less,
+        (OrderedField.irreflexive with ordered, r2In))
+      rw [root1, root2]
+    . have injective := valueAt.injective_between at R, lt, specialize(R, lt, s, p), r2, r1 with closed, list, nonempty, lead,
+        r2In, r1In, (between with r2, in2, r1, in1)
+      apply (injective with r2, r2In, r1, r1In, (OrderedField.irreflexive with ordered, r2In), more,
+        (OrderedField.irreflexive with ordered, r1In))
+      rw [root1, root2]
+
+end Gap
