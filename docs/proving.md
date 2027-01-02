@@ -533,8 +533,8 @@ explicit premises: its requirements are discharged from the context, as a
 bare `exact theorem` discharges them, and its conclusion fills the
 requirement; a bare entry that still fits nothing is reported with the
 first requirement left open. A numeral in a requirement matches the
-constructor term of the same value, so `HasCardinality.empty_of_zero with
-has` accepts `has : HasCardinality(F, zero)` as an induction case states
+constructor term of the same value, so `HasFiniteCardinality.empty_of_zero with
+has` accepts `has : HasFiniteCardinality(F, zero)` as an induction case states
 it, and an inequality `a ≠ b` is matched as the negated equation it is.
 A local fact that is a transparent predicate application applies to
 arguments through its definition, so `subset : A ⊆ B` gives `subset with x,

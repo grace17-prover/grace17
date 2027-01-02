@@ -917,26 +917,26 @@ exact orbit_stabilizer with *`,
     title: "Finite world",
     subtitle: "Counting with numerals as yardsticks.",
     imports: ["Grace.Cumulus.Cardinal"],
-    intro: `<p><code>HasCardinality(A, n)</code> says <code>A</code> is in bijection with the numeral <code>n</code>, so the von Neumann numerals double as the standard finite sets. Counting theorems in Cumulus are theorems about bijections, and computation steps in whenever a numeral has to be evaluated.</p>`,
+    intro: `<p><code>HasFiniteCardinality(A, n)</code> says <code>A</code> is in bijection with the numeral <code>n</code>, so the von Neumann numerals double as the standard finite sets. Counting theorems in Cumulus are theorems about bijections, and computation steps in whenever a numeral has to be evaluated.</p>`,
     levels: [
       {
         id: "EmptyCount",
         title: "Zero elements means empty",
         text: `<p>A set in bijection with <code>0 = ∅</code> has no members, so it is <code>∅</code>.</p>`,
         statement: `theorem empty_of_count_zero (A : Set)
-  requires h : HasCardinality(A, 0)
+  requires h : HasFiniteCardinality(A, 0)
   shows A = ∅`,
         starter: `sorry`,
-        solution: `exact HasCardinality.empty_of_zero at A with h`,
-        hints: ["<code>HasCardinality.empty_of_zero at A with h</code>."],
+        solution: `exact HasFiniteCardinality.empty_of_zero at A with h`,
+        hints: ["<code>HasFiniteCardinality.empty_of_zero at A with h</code>."],
       },
       {
         id: "PowersetCount",
         title: "Eight subsets",
         text: `<p><code>powerset.cardinality</code> proves that a set with <code>n</code> elements has <code>2 ^ n</code> subsets. Its conclusion mentions <code>2 ^ 3</code>, not <code>8</code>; one <code>compute</code> bridges the gap, and <code>rw ←</code> rewrites the goal from right to left with that equation.</p>`,
         statement: `theorem eight_subsets (A : Set)
-  requires h : HasCardinality(A, 3)
-  shows HasCardinality(𝒫(A), 8)`,
+  requires h : HasFiniteCardinality(A, 3)
+  shows HasFiniteCardinality(𝒫(A), 8)`,
         starter: `have eight : 2 ^ 3 = 8
   compute
 sorry`,
@@ -950,15 +950,15 @@ exact powerset.cardinality at A, 3 with h`,
         id: "SingletonCount",
         title: "One element",
         forbid: ["cardinality.singleton"],
-        text: `<p><code>HasCardinality(A, n)</code> is <code>Nat(n) ∧ A ≃ n</code>, and <code>cardinality(A)</code> is the unique such <code>n</code>; <code>cardinality.eq_of_has</code> turns a <code>HasCardinality</code> fact into the equation. For a singleton, <code>Equipotent.singleton_one</code> gives the bijection with <code>1 = {0}</code>, and <code>typecheck</code> proves that <code>1</code> is a natural.</p>`,
+        text: `<p><code>HasFiniteCardinality(A, n)</code> is <code>Nat(n) ∧ A ≃ n</code>, and <code>cardinality(A)</code> is the unique such <code>n</code>; <code>cardinality.eq_of_has</code> turns a <code>HasFiniteCardinality</code> fact into the equation. For a singleton, <code>Equipotent.singleton_one</code> gives the bijection with <code>1 = {0}</code>, and <code>typecheck</code> proves that <code>1</code> is a natural.</p>`,
         statement: `theorem one_element (x : Set)
   shows cardinality({x}) = 1`,
-        starter: `have one : HasCardinality({x}, 1)
+        starter: `have one : HasFiniteCardinality({x}, 1)
   constructor
   . sorry
   . sorry
 sorry`,
-        solution: `have one : HasCardinality({x}, 1)
+        solution: `have one : HasFiniteCardinality({x}, 1)
   constructor
   . typecheck
   . exact Equipotent.singleton_one at x

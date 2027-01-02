@@ -91,7 +91,7 @@ that every module which sees the function sees the rule: `cardinality.nat`,
 `cardinality`, and `typecheck`, the placement of operands, and `arith` all
 read `cardinality(S)` as a natural number wherever `Finite(S)` holds. The
 law a `defunique` generates for its own bound, `cardinality.selected`,
-concludes a conjunction, `cardinality(A) ∈ ℕ ∧ HasCardinality(A,
+concludes a conjunction, `cardinality(A) ∈ ℕ ∧ HasFiniteCardinality(A,
 cardinality(A))`, which is not one of the rule forms above; the one-line
 theorem is what makes the bound a rule.
 
