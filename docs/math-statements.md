@@ -148,7 +148,7 @@ column is what to keep in mind.
 | `instance` | a type class instance | a checked theorem, registered for the bounded search that `typecheck` and `with *` run |
 | `simp`, `ring`, `linarith`, `nlinarith`, `positivity`, `linear_combination`, `exact?` | Lean's tactics of the same names | each builds a derivation that the kernel checks |
 | `field` | Lean's `field_simp` | `ring` under another name: it asks for the nonzero facts it needs (chapter 5) |
-| `induction n with …` | `induction` in Lean, `induct` in Isabelle; ACL2 chooses an induction scheme itself | you name the variable and the scheme; Grace17 does not guess an induction |
+| `induction n with …` | `induction` in Lean, `induct` in Isabelle; ACL2 often chooses an induction scheme itself | you name the variable and the scheme; Grace17 does not guess an induction |
 | `measure μ` after a recursive definition | `termination_by` in Lean, a `termination` proof in Isabelle, `:measure` in ACL2 | the measure is an ordinal, and its decrease is a checked proof obligation (chapter 19) |
 | `sorry` | `sorry`; `skip-proofs` in ACL2 | closes the goal by a new, named axiom, which the axiom audit reports |
 | `theorem … proof` | `theorem … := by …` in Lean, `lemma … proof … qed` in Isabelle, `defthm` with `:hints` in ACL2 | a proof is not a term of the logic: the logic is first-order set theory, and a proof is a derivation the kernel checks |
