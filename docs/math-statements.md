@@ -30,7 +30,9 @@ it is about. Each **`requires`** line is a hypothesis, here named `AB` and
 `BC` so the proof can refer to them. The **`shows`** line is the conclusion, which the theorem
 asserts under those hypotheses.
 
-The proof is a sequence of steps. Each step changes the
+The proof is a sequence of steps, each justified by the rules of
+first-order logic from the axioms of set theory, definitions, and theorems
+already proved. Each step changes the
 **goal**, the statement still to be proved, and the facts available for it:
 
 - `intros x hx` unfolds the goal `A ⊆ C`, which means `∀ x ∈ A, x ∈ C`: it
