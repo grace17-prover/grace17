@@ -18,7 +18,19 @@
 #       FILE is HTML placed after the copyright page, kept outside the
 #       repository.
 #
+# Chrome prints the book twice, since it has no target-counter(). The site
+# build wraps the first character of each place the index refers to in an
+# <ix-m data-n="N"> element (scripts/book-index.ts). The first printing sets
+# a tiny token there, absolutely positioned so that it moves nothing, and
+# pdftotext reads the page of each token and of each chapter's opening; the
+# book prints counter(page) from its first page, so a page's place in the
+# file is its number. The second printing is the same document with the
+# tokens hidden, the page numbers filled into the Contents, and the Index
+# appended: the Index comes last, so it cannot move a page before it, and
+# the build warns if any page before it changed.
+#
 # CHROME names the Chrome or Chromium binary when it is not in the usual place.
+# pdftotext (poppler) must be on the PATH.
 # The book's text and figures are (c) Grant Olney Passmore, all rights
 # reserved; see docs/mathematics.md#copyright.
 
@@ -29,6 +41,7 @@ SITE = ROOT / 'build/site/docs'
 parser = argparse.ArgumentParser(description='Build the PDF of Mathematics in Grace17 from build/site.')
 parser.add_argument('--print', dest='printed', action='store_true', help='the interior of a printed copy, without a cover')
 parser.add_argument('--front', type=pathlib.Path, help='HTML to place after the copyright page (printed copy only)')
+parser.add_argument('--keep-first', type=pathlib.Path, help='also write the first printing, with its index tokens, here')
 args = parser.parse_args()
 if not (SITE / 'book.json').exists():
     sys.exit('build-book-pdf: build/site/docs/book.json is missing; run scripts/build-site.ts first')
@@ -101,7 +114,7 @@ def fit_code(h):
 
 body = []
 toc = []
-for c in chapters:
+for k, c in enumerate(chapters):
     h = print_links(fit_code(md(c)), labels)
     # A paragraph with long inline code cannot justify without rivers: set it ragged right.
     h = re.sub(r'<p>((?:(?!</p>).)*?<code>[^<]{16,}</code>.*?)</p>', r'<p class="rag">\1</p>', h, flags=re.S)
@@ -119,11 +132,22 @@ for c in chapters:
     title = re.search(r'<h1[^>]*>(.*?)</h1>', h, re.S).group(1)
     toc.append((label, re.sub('<[^>]+>', '', title)))
     kicker = '' if label == 'Introduction' else label
-    h = re.sub(r'<h1([^>]*)>(.*?)</h1>', rf'<div class="chapnum">{kicker}</div><h1\1>\2</h1>', h, count=1)
+    h = re.sub(r'<h1([^>]*)>(.*?)</h1>', rf'<div class="chapnum"><span class="ixw"><span class="ixm">IXMC{k}X</span></span>{kicker}</div><h1\1>\2</h1>', h, count=1)
     body.append(f'<section class="chapter">{h}</section>')
-contents = '<section class="contents"><h1 class="toc">Contents</h1><ol>' + ''.join(
-    f'<li><span class="lab">{html.escape(l if not l.startswith("Chapter") else l.split()[1])}</span>{html.escape(t)}</li>' for l, t in toc) + '</ol><p class="online">Every example in this book is online at grace17.org/book, where each one opens in the Workbench, the browser proof assistant: the <em>Try it</em> prompts are meant to be done there.</p></section>'
-body.insert(1, contents)
+toc.append(('', 'Index'))
+def contents(pages):
+    # the same boxes in both printings, so the numbers move nothing
+    return '<section class="contents"><h1 class="toc">Contents</h1><ol>' + ''.join(
+        f'<li><span class="lab">{html.escape(l if not l.startswith("Chapter") else l.split()[1])}</span><span class="t">{html.escape(t)}</span>'
+        f'<span class="dots"></span><span class="pg">{pages[i] if pages else ""}</span></li>' for i, (l, t) in enumerate(toc)) + '</ol><p class="online">Every example in this book is online at grace17.org/book, where each one opens in the Workbench, the browser proof assistant: the <em>Try it</em> prompts are meant to be done there.</p></section>'
+body.insert(1, '{{contents}}')
+body = ''.join(body)
+# each index mark: a token to find in the first printing, and the target of the Index's links
+# (a wrapper set position: relative, so the token sits at the start of the
+# occurrence even where a line breaks just before it)
+inner = re.compile(r'<ix-m data-n="(\d+)">((?:(?!<ix-m).)*?)</ix-m>', re.S)
+while inner.search(body):
+    body = inner.sub(r'<span class="ixw" id="ix\1"><span class="ixm">IXM\1X</span>\2</span>', body)
 
 css = r'''
 @page { size: 7in 10in; margin: 0.85in 0.8in 0.9in 0.95in;
@@ -184,8 +208,25 @@ a.decl { color: inherit; }
 .fitch-detail { display: none; }
 .contents { break-before: right; } h1.toc { string-set: chapter "Contents"; }
 .online { margin-top: 2em; font-size: 9.5pt; font-style: italic; text-align: left; }
-.contents ol { list-style: none; padding: 0; margin-top: 1.5em; } .contents li { margin: .45em 0; font-size: 11pt; display: flex; gap: 1em; }
-.contents .lab { width: 6.5em; color: #a8321c; font-variant: small-caps; letter-spacing: .05em; flex: none; }
+.contents ol { list-style: none; padding: 0; margin-top: 1.5em; } .contents li { margin: .32em 0; font-size: 11pt; display: flex; align-items: baseline; }
+.contents .lab { width: 6.5em; margin-right: 1em; color: #a8321c; font-variant: small-caps; letter-spacing: .05em; flex: none; }
+.contents .t { flex: 0 1 auto; text-align: left; }
+.contents .dots { flex: 1 0 1em; border-bottom: 1px dotted #888; margin: 0 .4em; min-width: 1em; align-self: flex-end; margin-bottom: .32em; }
+.contents .pg { flex: none; width: 2em; text-align: right; font-variant-numeric: lining-nums tabular-nums; }
+/* index marks: tokens found by pdftotext in the first printing, hidden in the second */
+.ixw { position: relative; }
+.ixm { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: visible; white-space: nowrap; font: 1pt/1 sans-serif; letter-spacing: normal; color: #000; text-indent: 0; }
+.final .ixm { visibility: hidden; }
+section.book-index { page: chapter; }
+section.book-index h1 { margin-bottom: .8em; }
+.ix-note { font-size: 9pt; font-style: italic; text-align: left; margin-bottom: 1.2em; }
+.ix-cols { column-count: 2; column-gap: .3in; font-size: 8.6pt; line-height: 1.3; text-align: left; hyphens: manual; }
+.ix-cols h2 { font-size: 11pt; margin: .9em 0 .3em; break-after: avoid; color: #a8321c; }
+.ix-cols h2:first-child { margin-top: 0; }
+.ix-cols p { margin: 0; padding-left: 1.2em; text-indent: -1.2em; text-align: left; orphans: 2; widows: 2; }
+.ix-cols p.sub { padding-left: 2.2em; }
+.ix-cols code { font-size: 7.6pt; }
+.ix-cols b { font-weight: 700; }
 figure.code { margin: .6em 0 .9em; }
 figure.illustration { margin: 1em 0; text-align: center; break-inside: avoid; }
 /* The web figures are drawn for a dark page; until the figure generator
@@ -212,7 +253,30 @@ Typeset in STIX Two Text and JetBrains Mono.</p>
 </div>'''
 front = args.front.read_text() if args.printed and args.front else ''
 cover = '' if args.printed else f'<div class="cover"><img src="{SITE}/images/book/cover.png"></div>'
-doc = f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Mathematics in Grace17</title><style>{css}</style><body>{cover}{title}{copyright}{front}{"".join(body)}</body></html>'
+def document(pages=None, index='', final=False):
+    return (f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Mathematics in Grace17</title><style>{css}</style>'
+            f'<body{" class=final" if final else ""}>{cover}{title}{copyright}{front}{body.replace("{{contents}}", contents(pages))}{index}</body></html>')
+
+def index_section(marks):
+    """The Index, from build/site/docs/book-index.json and the page of each mark."""
+    data = json.loads((SITE / BOOK['index']).read_text())
+    def refs(e):
+        # one number per page, bold when the term is defined there
+        best = {}
+        for l in e['locators']:
+            p = marks[str(l['n'])]
+            if p not in best or (l['def'] and not best[p]['def']): best[p] = l
+        return [f'<a href="#ix{l["n"]}">{f"<b>{p}</b>" if l["def"] else p}</a>' for p, l in sorted(best.items())]
+    def line(e, sub=False):
+        rs = refs(e)
+        text = e['html'] + (', ' + ', '.join(rs) if rs else '')
+        if e['see']: text += '. <em>See</em> ' + '; '.join(e['see'])
+        if e['also']: text += '. <em>See also</em> ' + '; '.join(e['also'])
+        return f'<p{" class=sub" if sub else ""}>{text}</p>' + ''.join(line(s, True) for s in e['subs'])
+    letters = ''.join(f'<h2>{l["letter"]}</h2>' + ''.join(line(e) for e in l['entries']) for l in data['letters'])
+    return ('<section class="book-index"><div class="chapnum"></div><h1>Index</h1>'
+            '<p class="ix-note">A bold page number marks where a term is defined.</p>'
+            f'<div class="ix-cols">{letters}</div></section>')
 
 if args.printed:
     target = ROOT / 'build/book/mathematics-in-grace17-interior.pdf'
@@ -225,9 +289,51 @@ candidates = [os.environ.get('CHROME'), '/Applications/Google Chrome.app/Content
 chrome = next((c for c in candidates if c and pathlib.Path(c).exists()), None)
 if chrome is None:
     sys.exit('build-book-pdf: no Chrome or Chromium found; set CHROME to its binary')
-with tempfile.TemporaryDirectory() as work:
+def chrome_print(doc, pdf, work):
     page = pathlib.Path(work) / 'book.html'
     page.write_text(doc)
-    subprocess.run([chrome, '--headless', '--disable-gpu', '--no-pdf-header-footer', f'--print-to-pdf={target}',
+    subprocess.run([chrome, '--headless', '--disable-gpu', '--no-pdf-header-footer', f'--print-to-pdf={pdf}',
                     '--allow-file-access-from-files', f'file://{page}'], check=True, capture_output=True)
-print(f'build-book-pdf: wrote {target.relative_to(ROOT)}')
+
+def page_texts(pdf):
+    """The text of each page; the book prints counter(page) from its first page, so
+    the page's place in the file is the number printed on it."""
+    out = subprocess.run(['pdftotext', '-enc', 'UTF-8', str(pdf), '-'], check=True, capture_output=True, text=True).stdout
+    return out.split('\f')[:-1]
+
+if shutil.which('pdftotext') is None:
+    sys.exit('build-book-pdf: pdftotext (poppler) is needed to find the page numbers')
+with tempfile.TemporaryDirectory() as work:
+    first = pathlib.Path(work) / 'first.pdf'
+    chrome_print(document(), first, work)
+    pages = page_texts(first)
+    if args.keep_first is not None: shutil.copy(first, args.keep_first)
+    marks, starts = {}, {}
+    for number, text in enumerate(pages, 1):
+        for m in re.finditer(r'IXM(C?\d+)X', text):
+            if m.group(1).startswith('C'): starts.setdefault(int(m.group(1)[1:]), number)
+            else: marks.setdefault(m.group(1), number)
+    wanted = set(re.findall(r'id="ix(\d+)"', body))
+    if wanted - set(marks):
+        sys.exit(f'build-book-pdf: index marks not found in the first printing: {sorted(wanted - set(marks), key=int)}')
+    # the Index opens on the page after the last (Chrome starts a section on
+    # the next page, right or left); if it does not, print again with the
+    # page it did open on
+    index_page = len(pages) + 1
+    for attempt in range(2):
+        toc_pages = [starts[k] for k in sorted(starts)] + [index_page]
+        chrome_print(document(toc_pages, index_section(marks), final=True), target, work)
+        final = page_texts(target)
+        opens = next((n for n in range(len(pages) + 1, len(final) + 1) if re.match(r'\s*(Mathematics in Grace17\s*)?Index\b', final[n - 1])), None)
+        if opens in (None, index_page): break
+        index_page = opens
+    if opens != index_page:
+        print(f'build-book-pdf: warning: the Index does not open on page {index_page}', file=sys.stderr)
+    # the pages before the Index must be those of the first printing, but for
+    # the numbers in the Contents (compared as words, since pdftotext may read
+    # a page in another order)
+    same = lambda t: sorted(re.sub(r'\d+', '', re.sub(r'IXMC?\d+X', ' ', t)).split())
+    moved = [n for n in range(1, len(pages) + 1) if same(pages[n - 1]) != same(final[n - 1])]
+    if moved:
+        print(f'build-book-pdf: warning: the second printing moved text on pages {moved[:10]}', file=sys.stderr)
+print(f'build-book-pdf: wrote {target.relative_to(ROOT)}, {len(final)} pages, the Index from page {index_page}')
