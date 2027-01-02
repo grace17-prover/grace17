@@ -197,7 +197,7 @@ proof
     exact hx.right with S, sub, reflexive
   have above : S ⊆ span(K, V, S)
     intros x hx
-    simp [span]
+    unfold span
     constructor
     . exact bounded with x, hx
     . intros T submodule included
@@ -431,10 +431,12 @@ characteristic polynomial `charpoly(M)`, defined by a determinant, is
 annihilated by M: `Matrix.cayley_hamilton` proves
 `evalAt(M)(charpoly(M)) = matrixRing(R, n)[0]` over every commutative ring.
 
-*Try it.* Delete the line `have identity := …` and read what the last
-step reports: without the fact that the identity is an n × n matrix over
-R, `det` cannot read it.
-<!-- VERIFY: run this Try-it once; the round 2 notes say the guard is needed -->
+*Try it.* Delete the line `have identity := …` and the argument
+`identity` of the last step, and read what that step reports: it proves
+only an implication, `Matrix(…, R, n, n) → det(…) = …`, whose premise,
+that the identity is an n × n matrix over R, nothing supplies. Then write
+`exact Matrix.det_one with *`: `with *` looks for that premise itself, and
+the step checks.
 
 ## Inner products, projection, and Gram–Schmidt
 
