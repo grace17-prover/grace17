@@ -28,7 +28,9 @@ predicate ContinuousAt (f : Set) (A : Real) :=
 
 `Continuous(f)` says that f is continuous at every real. Two lemmas
 translate the balls: `openBall.abs` reads `x ∈ openBall(C, E)` as
-`|x - C| < E`, and `openBall.of_abs` goes back.
+`|x - C| < E`, and `openBall.of_abs` goes back. `openBall.iff_abs` states
+both directions as one equivalence, `x ∈ openBall(C, E) ↔ |x - C| < E`,
+for `rw`.
 
 The first example is the square. On paper: given ε > 0, take δ at most 1
 and at most ε/(2|A| + 1). If |x − A| < δ, then |x + A| ≤ |x − A| + 2|A| <
@@ -61,9 +63,9 @@ proof
     . constructor
       . exact positiveδ
       . intros x realx near
-        have close := openBall.abs with near
+        rw openBall.iff_abs at near
         rw [(square.value at x with realx), (square.value at A with (by typecheck))]
-        apply openBall.of_abs
+        rw openBall.iff_abs
         have factor : x * x - A * A = (x - A) * (x + A) by ring
         rw [factor, abs.mul]
         have cancel : ε / (2 * |A| + 1) * (2 * |A| + 1) = ε by field
@@ -76,12 +78,16 @@ proof
 
 `positiveRadius.common` takes a minimum without naming it: a positive δ
 below both 1 and ε/(2|A| + 1). After the rewrites by `square.value`,
-`apply openBall.of_abs` leaves `|x * x - A * A| < ε`, and the rest is the
+`rw openBall.iff_abs` leaves `|x * x - A * A| < ε`, and the rest is the
 paper estimate, one inequality per line. `sum` is the triangle inequality,
 which `linarith` knows; each `nlinarith` multiplies an inequality by a
-nonnegative factor.
+nonnegative factor. The block rewrites by `openBall.iff_abs` rather than
+applying `openBall.abs` and `openBall.of_abs`, because those two state the
+difference as a sum with a negation, `|x + (-C)| < E`, and
+`rw [factor, …]` matches `x * x - A * A` only when it is written as a
+difference.
 
-*Try it.* Step onto `apply openBall.of_abs` and read the goal before and
+*Try it.* Step onto `rw openBall.iff_abs` and read the goal before and
 after. Then delete the line `have cancel …` and see which later step fails.
 
 Usually the library's rules save this work: sums, differences, products,
@@ -454,16 +460,15 @@ proof
       realPowFunction(2)(X), X)
     intros X member
     have power := realPowFunction.derivative at 3, X
-    have scaled := HasDerivativeAt.scale at realPowFunction(3), (1:R) / 3,
-      realNat(3) * X ^ (3 - 1), X with power
-    have exponent : 3 - 1 = 2 by arith
+    have scaled := HasDerivativeAt.scale at realPowFunction(3), (1:R) / 3
+      with power
     have three : realNat(3) = (3:R)
       have step := realNat.succ_add at 2
       rw [realNat.two] at step
       rw step
       ring
-    have coefficient : (1:R) / 3 * (realNat(3) * X ^ (3 - 1)) = X ^ 2
-      rw [exponent, three]
+    have coefficient : (1:R) / 3 * (realNat(3) * X ^ 2) = X ^ 2
+      rw three
       field
     rw [(realPowFunction.value at 2, X with member), ← coefficient]
     exact scaled
@@ -499,9 +504,10 @@ proof
 ```
 
 F is the constant 1/3 times x³. `primitive` computes
-F′(x) = (1/3) · 3x² = x² by the power rule and `HasDerivativeAt.scale`; the
-bookkeeping is that the exponent 3 − 1 is a natural number and `realNat(3)`
-is 3 as a real. Both functions are continuous because they are
+F′(x) = (1/3) · 3x² = x² by the power rule and `HasDerivativeAt.scale`.
+Applied at 3, the power rule's exponent 3 − 1 computes to 2, so `power`
+already says 3x², and the bookkeeping left is that `realNat(3)` is 3 as a
+real. Both functions are continuous because they are
 differentiable, and the last step evaluates F(1) − F(0) = 1/3.
 
 *Try it.* Change the upper limit to 2 and the value to `(8:R) / 3`, and
