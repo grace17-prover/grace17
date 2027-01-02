@@ -340,7 +340,7 @@ theorem determinant.mul (R : Set) (n : Nat) (A B : R ^ n × n)
   requires comm : CommRing(R)
   shows det(A * B) = det(A) * det(B)
 proof
-  exact Matrix.det_mul at R, n, A, B, A * B with comm, rfl
+  exact Matrix.det_mul at R, n, A, B with comm
 
 theorem first_isomorphism (φ G H : Set)
   requires hom : φ : G →* H
