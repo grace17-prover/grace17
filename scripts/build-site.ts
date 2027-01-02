@@ -16,6 +16,7 @@ import { workbenchLink, workbenchSourceLink } from "../workbench/deep-links.js";
 import { renderProof } from "./proof-render.ts";
 import { theoremRanges } from "../src/workbench.ts";
 import { declarationIndex, escape, modulePage, renderMarkdown, rewriteHref, type RenderContext } from "./site-render.ts";
+import { bookIndexJson, bookIndexPage, buildBookIndex } from "./book-index.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const out = join(root, "build/site");
@@ -118,7 +119,7 @@ const docsIndex = readFileSync(join(root, "docs/README.md"), "utf8");
 const bookChapters = (/^## Chapters\n([\s\S]*?)(?=^## )/m.exec(readFileSync(join(root, "docs/mathematics.md"), "utf8"))?.[1] ?? "")
   .split("\n").map(line => /^(\d+\.|Appendix [A-Z]\.) \[([^\]]+)\]\(([^)]+\.md)\)/.exec(line)).filter(m => m !== null)
   .map(m => ({ number: m[1]!.replace(/\.$/, ""), title: m[2]!, page: m[3]!.replace(/\.md$/, ".html") }));
-const bookPages = new Set(["mathematics.html", ...bookChapters.map(c => c.page)]);
+const bookPages = new Set(["mathematics.html", ...bookChapters.map(c => c.page), "book-index.html"]);
 // The book's version and where to get it, from docs/book.json: "version" is
 // the edition number, which the author raises for a new edition, and "lulu",
 // when set, the address of the printed copy. The revision date is the latest
@@ -163,7 +164,7 @@ const fillBookFields = (markdown: string): string =>
 // sit beside pages outside docs/.
 function sidebar(toDocs = "", toRoot = "../", mode: "docs" | "book" = "docs"): string {
   const fix = (href: string) => href.startsWith("http") ? href : href.startsWith("../") ? toRoot + href.slice(3) : toDocs + href;
-  const contents = `<ul><li><a href="${toDocs}mathematics.html">About the book</a></li>${bookChapters.map(c => `<li><a href="${toDocs}${escape(c.page)}">${c.number.startsWith("Appendix") ? c.number + ":" : c.number + "."} ${escape(c.title)}</a></li>`).join("")}</ul>`;
+  const contents = `<ul><li><a href="${toDocs}mathematics.html">About the book</a></li>${bookChapters.map(c => `<li><a href="${toDocs}${escape(c.page)}">${c.number.startsWith("Appendix") ? c.number + ":" : c.number + "."} ${escape(c.title)}</a></li>`).join("")}<li><a href="${toDocs}book-index.html">Index</a></li></ul>`;
   let docs = `<h3>Start here</h3><ul><li><a href="${toDocs}introduction.html">Introduction</a></li><li><a href="${toRoot}install.html">Install</a></li><li><a href="${toRoot}workbench/game.html">The Set Theory Game</a></li><li><a href="${toDocs}contributing.html">Contributing</a></li></ul>`;
   if (mode === "docs") docs += `<details class="sidebar-group"><summary>Mathematics in Grace17</summary>${contents}</details>`;
   let inGroup = false;
@@ -202,6 +203,9 @@ function foldTacticSections(html: string): string {
   }).join("");
 }
 
+// The chapters of the book wait, rendered, until the index has found its
+// terms in them and marked where each one is (scripts/book-index.ts).
+const indexedChapters = new Map<string, { html: string; write: (html: string) => void }>();
 function renderDoc(sourceMarkdown: string, outName: string, fallbackTitle: string, source: string): string {
   const markdown = bookPages.has(outName) ? fillBookFields(sourceMarkdown) : sourceMarkdown;
   const rendered = renderMarkdown(markdown, docsContext);
@@ -209,7 +213,9 @@ function renderDoc(sourceMarkdown: string, outName: string, fallbackTitle: strin
   const { title } = rendered;
   const name = title || fallbackTitle;
   const description = /^(?!#)([^\n]+)\n/m.exec(markdown.replace(/^# .*\n+/, ""))?.[1].replace(/[*_`\[\]]/g, "");
-  writeFileSync(join(out, "docs", outName), page(name, html, "../", { sidebar: bookPages.has(outName) ? bookSidebar : docsSidebar, book: bookPages.has(outName), description, edited: editedOn(source, "package.json") }));
+  const write = (body: string) => writeFileSync(join(out, "docs", outName), page(name, body, "../", { sidebar: bookPages.has(outName) ? bookSidebar : docsSidebar, book: bookPages.has(outName), description, edited: editedOn(source, "package.json") }));
+  if (outName === "introduction.html" || bookChapters.some(c => c.page === outName)) indexedChapters.set(outName, { html, write });
+  else write(html);
   return name;
 }
 // The PDF build (scripts/build-book-pdf.py) reads the book's version and
@@ -219,14 +225,32 @@ writeFileSync(join(out, "docs", "book.json"), JSON.stringify({
   grace17: JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version,
   commit: execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: root, encoding: "utf8" }).trim(),
   chapters: [{ number: "", title: "", page: "mathematics.html" }, { number: "Introduction", title: "Introduction", page: "introduction.html" }, ...bookChapters],
+  index: "book-index.json",
 }, null, 2) + "\n");
 let docCount = 0;
-for (const file of readdirSync(join(root, "docs")).filter(f => f.endsWith(".md")).sort()) {
+for (const file of readdirSync(join(root, "docs")).filter(f => f.endsWith(".md") && f !== "book-index.md").sort()) {
   const outName = file === "README.md" ? "index.html" : file.replace(/\.md$/, ".html");
   renderDoc(readFileSync(join(root, "docs", file), "utf8"), outName, file === "README.md" ? "Documentation" : basename(file, ".md"), `docs/${file}`);
   docCount++;
 }
 for (const { source, page: outName } of externalDocs.values()) { renderDoc(readFileSync(join(root, source), "utf8"), outName, outName, source); docCount++; }
+// The book's index: its terms come from docs/book-index.md; the chapters get
+// the markers the PDF build turns into page numbers; the index page links
+// each term to the sections where it is defined and discussed.
+{
+  const chapterList = [{ number: "Introduction", title: "Introduction", page: "introduction.html" }, ...bookChapters];
+  const index = buildBookIndex(readFileSync(join(root, "docs/book-index.md"), "utf8"), chapterList.map(c => ({
+    page: c.page, title: c.title, html: indexedChapters.get(c.page)!.html,
+    name: c.page === "introduction.html" ? "introduction" : c.page.replace(/^math-|\.html$/g, ""),
+    label: c.number === "Introduction" ? "Intro" : c.number.replace(/^Appendix /, ""),
+  })));
+  for (const [outName, { write }] of indexedChapters) write(index.pages.get(outName)!);
+  writeFileSync(join(out, "docs", "book-index.json"), bookIndexJson(index));
+  writeFileSync(join(out, "docs", "book-index.html"), page("Index", bookIndexPage(index), "../", { sidebar: bookSidebar, book: true, description: "The index of the book Mathematics in Grace17.", edited: editedOn("docs/book-index.md", "package.json") }));
+  docCount++;
+  if (index.warnings.length) console.warn(`Book index: ${index.warnings.length} warnings\n  ${index.warnings.join("\n  ")}`);
+  console.log(`Book index: ${index.count} entries`);
+}
 // Former page names keep working as redirects to their current pages.
 const movedDocs: readonly [string, string][] = [["scoped-ring-notation.html", "algebra.html#ring-scopes-over-separate-pieces"], ["scoped-structures.html", "algebra.html#ring-scopes-over-separate-pieces"]];
 for (const [from, to] of movedDocs) {
