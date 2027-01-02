@@ -26,12 +26,13 @@ the module table: the logic to `Grace.Cumulus.Logic`, filters to
 `Grace.Cumulus.Order.BackAndForth`, the hyperreals and nonstandard
 analysis to `Grace.Cumulus.Real`, and the field algebra to
 `Grace.Cumulus.Algebra`. What remains here imports them from Cumulus: the
-real closed fields and Tarski's theorem (RealClosed, ImaginaryField,
-PowerSums, Laplace, RealClosedPolynomials, SignDiagrams, Tarski,
-HyperrealsRealClosed), the optional Steinitz route, the Ax–Kochen stage
-(ValuedFields, AxKochen), and the admitted quantifier elimination and
-completeness of ACF₀ in RootDiagrams, whose proved part, `ACF0.transfer`,
-is in Cumulus.
+real closed fields and Tarski's theorem are in `Grace.Cumulus.Logic.RealClosed`,
+and quantifier elimination and completeness for ACF₀ in
+`Grace.Cumulus.Logic.AlgebraicallyClosed`. What remains here is the optional
+Steinitz route, the Ax–Kochen stage (ValuedFields, AxKochen), and the two
+diagram modules (RootDiagrams, SignDiagrams), which keep admitted the
+lifting of a diagram as a function of diagrams; the proofs in Cumulus read
+the lifting semantically and do not need it.
 
 ```sh
 node bin/g17.ts check --json --continue --module-root blueprints blueprints/ModelTheory/<Module>.g17
@@ -77,16 +78,18 @@ The blueprint builds the theory and then spends it on its applications.
    (`hyperreals.non_archimedean_real_closed`, `realClosedFields.complete`,
    `RealClosedField.transfer_to_reals`). *ℝ is a non-Archimedean real
    closed field. The theory of real closed fields admits quantifier
-   elimination by the Muchnik method [Passmore 2011, §2.2.3], so it is
-   complete: a first-order statement about ordered fields true in some
-   real closed field, *ℝ included, is true in ℝ.
+   elimination by the Muchnik method (Passmore variant) [Passmore 2011,
+   §2.2.3], so it is complete: a first-order statement about ordered
+   fields true in some real closed field, *ℝ included, is true in ℝ. All
+   proved, in `Logic/RealClosed` (`realClosedFields.quantifier_elimination`,
+   `realClosedFields.complete`, `RealClosedField.transfer_to_reals`).
 7. **Algebraically closed fields of characteristic 0**
    (`ACF0.transfer`; `acf0.quantifier_elimination`, `acf0.complete`). The
    same method with root diagrams in place of sign diagrams [Passmore
    2011, §2.1.3]. The transfer between any two fields of ACF₀, which is
    what Ax–Grothendieck needs, is proved from the method's lifting step
-   read semantically, without writing out the eliminated formula; the
-   elimination and completeness statements themselves are still admitted.
+   read semantically, without writing out the eliminated formula, and so
+   are the elimination and completeness statements themselves.
 8. **Pseudofinite fields and Ax–Grothendieck**
    (`ultraRing.pseudofinite`, `complexes.ax_grothendieck`). A nonprincipal
    ultraproduct of finite fields of unbounded size is an infinite field
@@ -862,16 +865,23 @@ theorem integral.standard_part (f : Set) (A B I : Real)
 | Hyperreals | 4 | promoted: Real/Hyperreal | 17 | large: the full structure, transfer, the field |
 | Nonstandard | 4 | promoted: Real/Nonstandard | 25 | large: standard part, four characterizations, IVT |
 | InfinitesimalCalculus | 4 | promoted: Real/InfinitesimalCalculus | 22 | large: the worked derivatives are small; hyperfinite sums, the integral as a standard part, the infinite sum theorem, and FTC are each medium-large; EVT by a hyperfinite maximum is medium |
-| RealClosed | 4 | Algebra/OrderedField/RealClosed and Logic/RealClosed | 7 | medium: `reals.real_closed` from `Real/Sqrt` and the IVT; `rcfAxioms.models_iff` is unfolding; the F(√−1) characterization is large and later |
-| HyperrealsRealClosed | 4 | Real/Hyperreal | 3 | small, by Łoś |
+| RealClosed | 4 | promoted: Logic/RealClosed/Axioms | 38 | done: `reals.real_closed` from `Real/Sqrt` and the IVT; `rcfAxioms.models_iff` |
+| HyperrealsRealClosed | 4 | promoted: Logic/RealClosed/Hyperreals | 5 | done, by Łoś |
 | ParametricPolynomials | 7 | promoted: Logic/ParametricPolynomials | 10 | medium-large: the term operations against evaluation, the pseudo-remainder identity |
-| RealClosedPolynomials | 7 | Algebra/OrderedField/RealClosedPolynomials | 5 | large: Rolle and monotonicity without analysis; RCF ⇔ polynomial IVP needs the classical odd-degree and square-root constructions |
+| RealClosedPolynomials | 7 | promoted: Logic/RealClosed/Polynomials | 45 | done: IVT, Rolle, monotonicity and domination for polynomials; the converse of `RealClosedField.iff_polynomial_ivp` is left in SignDiagrams |
 | Muchnik | 7 | promoted: Logic/Muchnik | 8 | medium: stage induction on lengths |
-| SignDiagrams | 7 | Logic/RealClosed/SignDiagrams | 8 | large: existence and uniqueness of the minimal diagram, the four lifting cases |
-| Tarski | 7 | Logic/RealClosed/Tarski | 8 | large: building ψ from the candidate columns, the induction on formulas, uniform decision of quantifier-free sentences |
+| SignDiagrams | 7 | Logic/RealClosed/SignDiagrams | 8 | superseded for QE by the semantic lifting (SignPatterns … SignInduction, promoted to Logic/RealClosed); the minimal diagram as a function and the converse polynomial IVP stay admitted |
+| Tarski | 7 | promoted: Logic/RealClosed/Tarski | 33 | done: QE, completeness, transfer to ℝ |
+| ImaginaryField | 7 | promoted: Logic/RealClosed/ImaginaryField | 53 | done: R(√−1), conjugation, square roots |
+| PowerSums | 7 | promoted: Logic/RealClosed/PowerSums | 75 | done: Newton's identities |
+| Laplace | 7 | promoted: Logic/RealClosed/Laplace | 56 | done: R(√−1) algebraically closed for real closed R, and the converse |
+| SignPatterns | 7 | promoted: Logic/RealClosed/SignPatterns | 35 | done: sign columns, gaps between roots |
+| SignLifting | 7 | promoted: Logic/RealClosed/SignLifting | 35 | done: lifting gap diagrams by one polynomial |
+| SignTransfer | 7 | promoted: Logic/RealClosed/SignTransfer | 31 | done: reading signs across fields |
+| SignInduction | 7 | promoted: Logic/RealClosed/SignInduction | 15 | done: `column.transfer` |
 | RootCounting | 7 | promoted: Algebra/Polynomial/RootCount | 75 | done: multiplicities from derivatives, the root count over ACF₀ |
 | RootPatterns | 7 | promoted: Logic/AlgebraicallyClosed/RootPatterns | 56 | done: zero patterns and their fibers along a Muchnik set |
-| RootDiagrams | 7 | Logic/AlgebraicallyClosed/RootDiagrams (`ACF0.transfer` and its lemmas are promoted there) | 5 | the multiset diagram's lifting, QE, and completeness still admitted |
+| RootDiagrams | 7 | Logic/AlgebraicallyClosed/RootDiagrams (`ACF0.transfer`, `acf0.quantifier_elimination` and `acf0.complete` are proved there) | 5 | only the multiset diagram's lifting as a function and the quantifier-free uniformity lemma remain admitted |
 | Frobenius | 5 | promoted: Algebra/Ring/Frobenius | 11 | done: the binomial theorem and p ∣ C(p, j) |
 | RootAdjunction | 5 | promoted: Algebra/Field/RootAdjunction | 16 | done: leading coefficients of Horner forms, Zorn |
 | SplittingRoots | 5 | promoted: Algebra/Field/SplittingRoots | 43 | done: splitting fields over any field, X^q − X separable |
@@ -946,7 +956,13 @@ graph TD
   ParametricPolynomials --> RealClosedPolynomials
   Muchnik --> SignDiagrams
   RealClosedPolynomials --> SignDiagrams
-  SignDiagrams --> Tarski
+  RealClosedPolynomials --> SignPatterns
+  Muchnik --> SignPatterns
+  SignPatterns --> SignLifting
+  SignLifting --> SignTransfer
+  SignTransfer --> SignInduction
+  SignInduction --> Tarski
+  RootDiagrams --> Tarski
   HyperrealsRealClosed --> Tarski
   ParametricPolynomials --> RootCounting
   RootCounting --> RootPatterns
@@ -1616,9 +1632,11 @@ dependencies. The two admissions it rested on are gone:
 RootPatterns, RootDiagrams), and `AxGrothendieckProperty.definable` by
 the sentence of PolynomialMaps. Choice enters through the nonprincipal
 ultrafilter and Łoś and through `closures.family`; `complexRing.acf0`,
-the transfer, and the definability are ZF. RootDiagrams still admits the root diagram lifting,
-quantifier elimination, completeness of ACF₀, and the uniformity of
-quantifier-free sentences; none of them is on the path.
+the transfer, and the definability are ZF. Quantifier elimination and
+completeness of ACF₀ are proved too (`Logic/AlgebraicallyClosed`); the
+blueprint RootDiagrams keeps admitted only the root diagram lifting as a
+function of diagrams and the uniformity of quantifier-free sentences,
+neither of them on the path.
 
 ## Status
 

@@ -88,6 +88,12 @@ test("Cumulus source headers stay approachable", () => {
       "/Logic/Pseudofinite.g17": 4,
       "/Logic/ParametricPolynomials.g17": 4,
       "/Logic/AlgebraicallyClosed/RootPatterns.g17": 5,
+      // The real closed field axioms read ℝ through its field, the harmonic
+      // series (Archimedes), the IVT and derivatives: five separate Real areas.
+      "/Logic/RealClosed/Axioms.g17": 5,
+      // Newton's identities combine monic products with three Horner and list
+      // modules that do not import one another.
+      "/Logic/RealClosed/PowerSums.g17": 4,
       "/Logic/PolynomialMaps.g17": 5,
       "/Logic/AxGrothendieck.g17": 8,
       "/GameTheory/Zermelo.g17": 4,
