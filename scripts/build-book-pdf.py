@@ -267,6 +267,8 @@ td, th { border-bottom: .5px solid #999; padding: .25em .6em; }
 ul, ol { padding-left: 1.4em; } li { margin-bottom: .2em; }
 '''
 
+edition = (('<strong>Early draft edition</strong>, printed on demand. ' if args.printed else '<strong>Early draft edition.</strong> ')
+           + 'The book grows with Grace17, and the latest version is free to read at grace17.org/book.')
 title = '''<div class="title"><h1>Mathematics in Grace17</h1>
 <div class="sub">Proving Beautiful Theorems in a Universe of Sets</div>
 <div class="author">GRANT OLNEY PASSMORE</div></div>'''
@@ -279,6 +281,7 @@ copyright = f'''<div class="copyright">
 <p>Cover and illustrations by the author, inspired (at least!) by Zermelo, Gödel, and Oliver Byrne's <em>The First Six Books of the Elements of Euclid</em> (1847).<br>
 Typeset in STIX Two Text and JetBrains Mono.</p>
 <p>Version {BOOK['version']}, revised {BOOK['revised']}</p>
+<p>{edition}</p>
 </div>'''
 front = args.front.read_text() if args.printed and args.front else ''
 cover = '' if args.printed else f'<div class="cover"><img src="{SITE}/images/book/cover.png"></div>'
