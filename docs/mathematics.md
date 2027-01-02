@@ -17,7 +17,7 @@ opens in the Workbench, so you can explore it interactively: step through
 the proof and watch the goals change, modify a step and see what the kernel
 says, and extend the example with your own theorems as you learn.
 
-This is an early draft, and I expect it will grow and improve with Grace17
+This is an early draft of this book, and I expect it will grow and improve with Grace17
 itself, as chapters are added and revised alongside the library and the
 language. I would love your feedback, whether it is a passage that confused
 you, a proof that could read better, an error, or a theorem you wish were
