@@ -90,9 +90,40 @@ and after `rw value`. The library proves the theorem as
 
 ## Comparing sizes
 
-`A ≼ B` says that `A` injects into `B`, and `A ≃ B` that there is a
-bijection between them. The Cantor–Schröder–Bernstein theorem says that two
-injections, one each way, give a bijection. Its proof, which builds the
+Two sets have the same size when there is a bijection between them, and A
+is at most as large as B when A injects into B. Cantor's insight was that
+this comparison needs no numbers: it is a comparison of sets by functions,
+and it works the same for finite and infinite sets. Cumulus defines the
+notions exactly that way, in `Grace.Cumulus.Cardinal`, with the injections
+and bijections of chapter 2 (`InjectiveBetween`, `BijectiveBetween`):
+
+```g17 fragment
+-- A and B are equipotent: some f is a bijection from A onto B.
+predicate Equipotent (A B : Set) := ∃ f, BijectiveBetween(f, A, B)
+notation infix 50 "≃" => Equipotent
+
+-- A is dominated by B: some f is an injection from A into B.
+predicate Dominated (A B : Set) := ∃ f, InjectiveBetween(f, A, B)
+notation infix 50 "≼" => Dominated
+
+-- Finite: equipotent with a natural number n = {0, …, n − 1}.
+predicate HasCardinality (A n : Set) := Nat(n) ∧ A ≃ n
+predicate Finite (A : Set) := ∃ n, HasCardinality(A, n)
+predicate Infinite (A : Set) := ¬Finite(A)
+
+-- Countable: injects into ℕ, so finite sets count as countable too.
+predicate Countable (A : Set) := ∃ f, InjectiveBetween(f, A, ℕ)
+predicate Uncountable (A : Set) := ¬Countable(A)
+```
+
+These are predicates on sets, and nothing more: there is no separate type
+of cardinal numbers behind them. A natural number is itself a set, the von
+Neumann numeral n = {0, 1, …, n − 1}, so "A has n elements" is literally
+`A ≃ n`. Domination `≼` is reflexive and transitive, and the next
+theorem shows that it is antisymmetric up to `≃`, without Choice.
+
+The Cantor–Schröder–Bernstein theorem says that two injections, one each
+way, give a bijection. Its proof, which builds the
 bijection from the chains of the two injections, is in the library, and a
 reader uses it by name:
 
@@ -105,8 +136,8 @@ proof
   exact Equipotent.of_mutual_dominance with AB, BA
 ```
 
-A set is countable when it injects into ℕ. The library proves that a
-product of countable sets is countable, and that ℚ is countable, as the
+By the definition above, a set is countable when it injects into ℕ. The
+library proves that a product of countable sets is countable, and that ℚ is countable, as the
 image of the countable set of fraction representatives:
 
 ```g17 import=Grace.Cumulus.Cardinal,Grace.Cumulus.Rat.Countable
@@ -125,8 +156,8 @@ proof
 
 The power set of ℕ is not countable. This is the other form of Cantor's
 theorem, `Cantor.powerset_not_dominated`: 𝒫(A) never injects into `A`.
-`Countable(X)` and `X ≼ ℕ` are two names for one statement: both are
-defined as "some injection from `X` to ℕ exists". `Countable` names the
+`Countable(X)` and `X ≼ ℕ` are two names for one statement, as the
+definitions show. `Countable` names the
 special case that comes up most, and `≼` is the general comparison.
 `Countable.dominated` passes from the first to the second
 (`Countable.iff_dominated` states both directions):

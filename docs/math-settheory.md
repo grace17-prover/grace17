@@ -163,11 +163,9 @@ the induction hypothesis, `rank.member_bound`, and the monotonicity of `V`.
 
 ## Cardinality: Cantor–Schröder–Bernstein
 
-[Chapter 10](math-functions.md) compared sets by bijections, `A ≃ B`.
-Comparing sizes needs injections: A is *dominated* by B, `A ≼ B`, when
-there is an injection from A into B. Domination is reflexive and
-transitive, and the Cantor–Schröder–Bernstein theorem says it is
-antisymmetric up to equipotence: injections both ways give a bijection.
+[Chapter 10](math-functions.md) defined equipotence, `A ≃ B`, and
+domination, `A ≼ B`, and used the Cantor–Schröder–Bernstein theorem by
+name: injections both ways give a bijection. Here is its proof.
 
 ```g17 import=Grace.Cumulus.Cardinal.Dominance
 theorem schroeder_bernstein (A B : Set)
