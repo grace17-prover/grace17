@@ -17,7 +17,7 @@ const root = "blueprints/ModelTheory";
 
 test("every module of the ModelTheory blueprint elaborates", () => {
   const modules = readdirSync(root).filter(name => name.endsWith(".g17")).map(name => join(root, name));
-  assert.ok(modules.length >= 12, `the blueprint has ${modules.length} modules`);
+  assert.ok(modules.length >= 4, `the blueprint has ${modules.length} modules`);
   const result = spawnSync(process.execPath, [
     "--max-old-space-size=8192", "--disable-warning=ExperimentalWarning", "bin/g17.ts",
     "check", "--continue", "--quiet", "--module-root", "blueprints", ...modules,

@@ -595,8 +595,14 @@ are in `Grace.Cumulus.Set.Filter`.
 The algebraic applications read rings and fields as structures: the field
 axioms and the axioms of algebraically closed fields are sentences, a
 nonprincipal ultraproduct of finite fields of unbounded size is a
-pseudofinite field, and the Muchnik method proves transfer between any two
-algebraically closed fields of characteristic 0 (`ACF0.transfer`). With
+pseudofinite field, and the Muchnik method (Passmore variant) proves
+quantifier elimination and completeness for algebraically closed fields of
+characteristic 0 (`acf0.quantifier_elimination`, `acf0.complete`, and the
+transfer `ACF0.transfer`) and, with sign diagrams in place of root diagrams,
+Tarski's theorem for real closed fields in `Grace.Cumulus.Logic.RealClosed`:
+`realClosedFields.quantifier_elimination`, `realClosedFields.complete`, and
+`RealClosedField.transfer_to_reals`, so a first-order statement about
+ordered fields that holds in some real closed field holds in ℝ. With
 finite fields of every prime-power order and the algebraic closure of 𝔽ₚ
 from `Grace.Cumulus.Algebra.Field`, this gives the Ax–Grothendieck theorem:
 an injective polynomial map ℂⁿ → ℂⁿ is surjective

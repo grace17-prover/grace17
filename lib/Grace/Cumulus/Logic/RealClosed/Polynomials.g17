@@ -1,0 +1,1837 @@
+-- The three properties of polynomials over a real closed field that the
+-- Muchnik procedure uses [Passmore 2011, proof of Lemma 2.2.17]: the
+-- intermediate value property, Rolle's theorem, and eventual domination
+-- by the leading term; and the characterization of real closed fields as
+-- the ordered fields with the intermediate value property for polynomials.
+-- Part of Cumulus, the Grace17 mathematics library.
+-- Copyright (c) 2026 Grant Passmore and the Cumulus contributors.
+-- Released under the Apache License 2.0. See LICENSE in the repository root.
+-- Authors: Grant Passmore
+
+module Grace.Cumulus.Logic.RealClosed.Polynomials
+import Laplace
+import Algebra.Polynomial.RootCount
+import Order.BackAndForth
+
+-- The monic polynomial with lower coefficients hs, at x.
+def monicAt (R hs x : Set) : Set :=
+  hornerAt{Ring.carrier(R)}(Ring.add(R), Ring.mul(R), Ring.one(R), x, hs)
+
+-- Counting facts for the degree inductions, kept apart from the field context.
+theorem length.pred_nonzero (m : Nat)
+  requires long : 1 < m
+  shows m - 1 ≠ 0
+proof
+  omega
+
+theorem length.pred_less (m n : Nat)
+  requires same : m = n
+  requires long : 1 < m
+  shows m - 1 < n
+proof
+  omega
+
+theorem length.two_more (m : Nat)
+  requires long : 1 < m
+  shows m = succ(succ(m - 2))
+proof
+  omega
+
+theorem length.succ_nonzero (k : Nat)
+  shows succ(k) ≠ 0
+proof
+  arith
+
+section Signs
+variable (R lt : Set)
+hypothesis ordered : OrderedField(R, lt)
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+
+theorem OrderedField.negative_iff (x : Set)
+  requires xIn : x ∈ K
+  shows relates(lt, x, K[0]) ↔ relates(lt, K[0], K[-x])
+proof
+  have zeroIn : K[0] ∈ K by typecheck
+  have iff := OrderedField.less_iff with ordered, xIn, zeroIn
+  have same : K[0 - x] = K[-x] by ring
+  rwa same at iff
+
+-- The signs of a product.
+theorem OrderedField.product_positive (a b : Set)
+  requires aIn : a ∈ K
+  requires bIn : b ∈ K
+  requires positive : relates(lt, K[0], K[a * b])
+  shows (relates(lt, K[0], a) ∧ relates(lt, K[0], b)) ∨
+    (relates(lt, K[0], K[-a]) ∧ relates(lt, K[0], K[-b]))
+proof
+  have zeroIn : K[0] ∈ K by typecheck
+  have irreflexive := OrderedField.irreflexive with ordered, zeroIn
+  have productIn : K[a * b] ∈ K by typecheck
+  cases (OrderedField.trichotomy with ordered, aIn) with aZero | aSigned
+  . exfalso
+    have zero : K[a * b] = K[0]
+      rw aZero
+      ring
+    rw zero at positive
+    exact irreflexive with positive
+  . cases (OrderedField.trichotomy with ordered, bIn) with bZero | bSigned
+    . exfalso
+      have zero : K[a * b] = K[0]
+        rw bZero
+        ring
+      rw zero at positive
+      exact irreflexive with positive
+    . cases aSigned with aPos | aNeg
+      . cases bSigned with bPos | bNeg
+        . left
+          exact ⟨aPos, bPos⟩
+        . exfalso
+          have negIn : K[-b] ∈ K by typecheck
+          have other := OrderedField.positive_mul with ordered, aIn, negIn, aPos, bNeg
+          have same : K[a * -b] = K[-(a * b)] by ring
+          rw same at other
+          exact OrderedField.not_both with ordered, productIn, positive, other
+      . cases bSigned with bPos | bNeg
+        . exfalso
+          have negIn : K[-a] ∈ K by typecheck
+          have other := OrderedField.positive_mul with ordered, negIn, bIn, aNeg, bPos
+          have same : K[-a * b] = K[-(a * b)] by ring
+          rw same at other
+          exact OrderedField.not_both with ordered, productIn, positive, other
+        . right
+          exact ⟨aNeg, bNeg⟩
+
+theorem OrderedField.product_negative (a b : Set)
+  requires aIn : a ∈ K
+  requires bIn : b ∈ K
+  requires negative : relates(lt, K[0], K[-(a * b)])
+  shows (relates(lt, K[0], a) ∧ relates(lt, K[0], K[-b])) ∨
+    (relates(lt, K[0], K[-a]) ∧ relates(lt, K[0], b))
+proof
+  have negIn : K[-b] ∈ K by typecheck
+  have same : K[-(a * b)] = K[a * -b] by ring
+  rw same at negative
+  cases (OrderedField.product_positive with ordered, aIn, negIn, negative) with first | second
+  . left
+    exact first
+  . right
+    have back : K[- -b] = b by ring
+    obtain ⟨aNeg, bPos⟩ := second
+    rw back at bPos
+    exact ⟨aNeg, bPos⟩
+
+-- A positive factor keeps the sign of the other.
+theorem OrderedField.positive_factor (a b : Set)
+  requires aIn : a ∈ K
+  requires bIn : b ∈ K
+  requires factor : relates(lt, K[0], a)
+  requires product : relates(lt, K[0], K[a * b])
+  shows relates(lt, K[0], b)
+proof
+  cases (OrderedField.product_positive with ordered, aIn, bIn, product) with both | neither
+  . exact both.right
+  . exfalso
+    exact OrderedField.not_both with ordered, aIn, factor, neither.left
+
+-- The positive naturals are positive in an ordered field, so it has
+-- characteristic zero.
+theorem ringNat.ordered (n : Nat)
+  shows ringNat(R, n) ∈ K ∧ relates(lt, K[0], ringNat(R, succ(n)))
+proof
+  have one := OrderedField.one_positive with ordered
+  have oneIn : K[1] ∈ K by typecheck
+  have zeroIn : K[0] ∈ K by typecheck
+  induction n
+  | zero =>
+    rw [ringNat, ringNat, ringNat]
+    have same : K[0 + 1] = K[1] by ring
+    rw same
+    exact ⟨zeroIn, one⟩
+  | succ(k) using ih =>
+    obtain ⟨kIn, positive⟩ := ih
+    have nextIn : ringNat(R, succ(k)) ∈ K
+      rw ringNat
+      typecheck
+    refine ⟨nextIn, ?_⟩
+    rw ringNat
+    exact OrderedField.positive_add with ordered, nextIn, oneIn, positive, one
+
+theorem OrderedField.characteristic_zero
+  shows CharacteristicZero(R)
+proof
+  unfold CharacteristicZero
+  intros n nNat nonzero
+  have zeroIn : K[0] ∈ K by typecheck
+  have shape := natural.zero_or_successor at n
+  cases shape with isZero | successor
+  . exfalso
+    exact nonzero with isZero
+  obtain ⟨k, kNat, nSucc⟩ := successor
+  have positive := (ringNat.ordered at R, lt, k with ordered).right
+  rw ← nSucc at positive
+  intro isZero
+  rw isZero at positive
+  exact (OrderedField.irreflexive with ordered, zeroIn) with positive
+
+-- The order facts used below, with x ≤ y written ¬(y < x).
+theorem OrderedField.asymmetric (x y : Set)
+  requires xIn : x ∈ K
+  requires yIn : y ∈ K
+  requires less : relates(lt, x, y)
+  shows ¬relates(lt, y, x)
+proof
+  have order := ordered.right.left
+  intro back
+  have loop := (StrictLinearOrder.transitive with order) with x, xIn, y, yIn, x, xIn, less, back
+  exact (OrderedField.irreflexive with ordered, xIn) with loop
+
+theorem OrderedField.compare (x y : Set)
+  requires xIn : x ∈ K
+  requires yIn : y ∈ K
+  shows x = y ∨ relates(lt, x, y) ∨ relates(lt, y, x)
+proof
+  have order := ordered.right.left
+  by_cases same : x = y
+  . left
+    exact same
+  . right
+    exact (StrictLinearOrder.connected with order) with x, xIn, y, yIn, same
+
+theorem OrderedField.le_lt (x y z : Set)
+  requires xIn : x ∈ K
+  requires yIn : y ∈ K
+  requires zIn : z ∈ K
+  requires first : ¬relates(lt, y, x)
+  requires second : relates(lt, y, z)
+  shows relates(lt, x, z)
+proof
+  have order := ordered.right.left
+  cases (OrderedField.compare with ordered, xIn, yIn) with same | ordered2
+  . rw same
+    exact second
+  . cases ordered2 with less | more
+    . exact (StrictLinearOrder.transitive with order) with x, xIn, y, yIn, z, zIn, less, second
+    . exfalso
+      exact first with more
+
+theorem OrderedField.lt_le (x y z : Set)
+  requires xIn : x ∈ K
+  requires yIn : y ∈ K
+  requires zIn : z ∈ K
+  requires first : relates(lt, x, y)
+  requires second : ¬relates(lt, z, y)
+  shows relates(lt, x, z)
+proof
+  have order := ordered.right.left
+  cases (OrderedField.compare with ordered, yIn, zIn) with same | ordered2
+  . rw ← same
+    exact first
+  . cases ordered2 with less | more
+    . exact (StrictLinearOrder.transitive with order) with x, xIn, y, yIn, z, zIn, first, less
+    . exfalso
+      exact second with more
+
+theorem OrderedField.le_le (x y z : Set)
+  requires xIn : x ∈ K
+  requires yIn : y ∈ K
+  requires zIn : z ∈ K
+  requires first : ¬relates(lt, y, x)
+  requires second : ¬relates(lt, z, y)
+  shows ¬relates(lt, z, x)
+proof
+  intro back
+  have yx := OrderedField.le_lt at R, lt, y, z, x with ordered, yIn, zIn, xIn, second, back
+  exact first with yx
+
+-- Between two elements lies their midpoint.
+theorem OrderedField.between (u v : Set)
+  requires uIn : u ∈ K
+  requires vIn : v ∈ K
+  requires less : relates(lt, u, v)
+  shows ∃ m ∈ K, relates(lt, u, m) ∧ relates(lt, m, v)
+proof
+  obtain ⟨h, hIn, hPositive, two⟩ := OrderedField.half with ordered
+  have mIn : K[(u + v) * h] ∈ K by typecheck
+  have gap := (OrderedField.less_iff with ordered, uIn, vIn).forward with less
+  have gapIn : K[v - u] ∈ K by typecheck
+  have scaled := OrderedField.positive_mul with ordered, gapIn, hIn, gap, hPositive
+  refine ⟨K[(u + v) * h], mIn, ?_, ?_⟩
+  . have same : K[(u + v) * h - u] = K[(v - u) * h] by linear_combination u * two
+    apply (OrderedField.less_iff with ordered, uIn, mIn).backward
+    rw same
+    exact scaled
+  . have same : K[v - (u + v) * h] = K[(v - u) * h] by linear_combination (-v) * two
+    apply (OrderedField.less_iff with ordered, mIn, vIn).backward
+    rw same
+    exact scaled
+
+-- x ≥ y exactly when x − y is zero or positive.
+theorem OrderedField.ge_iff (x y : Set)
+  requires xIn : x ∈ K
+  requires yIn : y ∈ K
+  shows ¬relates(lt, x, y) ↔ (K[x - y] = K[0] ∨ relates(lt, K[0], K[x - y]))
+proof
+  have gapIn : K[x - y] ∈ K by typecheck
+  constructor
+  . intro notLess
+    cases (OrderedField.trichotomy with ordered, gapIn) with zero | signed
+    . left
+      exact zero
+    . cases signed with positive | negative
+      . right
+        exact positive
+      . exfalso
+        have same : K[-(x - y)] = K[y - x] by ring
+        rw same at negative
+        exact notLess with ((OrderedField.less_iff with ordered, xIn, yIn).backward with negative)
+  . intros nonneg less
+    have positive := (OrderedField.less_iff with ordered, xIn, yIn).forward with less
+    have same : K[y - x] = K[-(x - y)] by ring
+    rw same at positive
+    exact OrderedField.nonnegative_not_negative with ordered, gapIn, nonneg, positive
+
+-- A nonnegative plus a positive is positive.
+theorem OrderedField.nonneg_add_pos (x y : Set)
+  requires xIn : x ∈ K
+  requires yIn : y ∈ K
+  requires nonneg : x = K[0] ∨ relates(lt, K[0], x)
+  requires positive : relates(lt, K[0], y)
+  shows relates(lt, K[0], K[x + y])
+proof
+  cases nonneg with zero | pos
+  . have same : K[x + y] = y
+      rw zero
+      ring
+    rw same
+    exact positive
+  . exact OrderedField.positive_add with ordered, xIn, yIn, pos, positive
+
+-- d + (d² + 1) and −d + (d² + 1) are positive: twice each is a sum of squares plus one.
+theorem OrderedField.square_dominates (d : Set)
+  requires dIn : d ∈ K
+  shows relates(lt, K[0], K[d + (d * d + 1)]) ∧ relates(lt, K[0], K[-d + (d * d + 1)])
+proof
+  have oneIn : K[1] ∈ K by typecheck
+  have one := OrderedField.one_positive with ordered
+  have two := OrderedField.positive_add with ordered, oneIn, oneIn, one, one
+  have twoIn : K[1 + 1] ∈ K by typecheck
+  have dd := OrderedField.square_nonnegative with ordered, dIn
+  have ddIn : K[d * d] ∈ K by typecheck
+  have ddOne := OrderedField.nonneg_add_pos with ordered, ddIn, oneIn, dd, one
+  have ddOneIn : K[d * d + 1] ∈ K by typecheck
+  have upIn : K[d + 1] ∈ K by typecheck
+  have downIn : K[d - 1] ∈ K by typecheck
+  have up := OrderedField.square_nonnegative with ordered, upIn
+  have down := OrderedField.square_nonnegative with ordered, downIn
+  have upSqIn : K[(d + 1) * (d + 1)] ∈ K by typecheck
+  have downSqIn : K[(d - 1) * (d - 1)] ∈ K by typecheck
+  have upSum := OrderedField.nonneg_add_pos with ordered, upSqIn, ddOneIn, up, ddOne
+  have downSum := OrderedField.nonneg_add_pos with ordered, downSqIn, ddOneIn, down, ddOne
+  have upSame : K[(d + 1) * (d + 1) + (d * d + 1)] = K[(1 + 1) * (d + (d * d + 1))] by ring
+  have downSame : K[(d - 1) * (d - 1) + (d * d + 1)] = K[(1 + 1) * (-d + (d * d + 1))] by ring
+  rw upSame at upSum
+  rw downSame at downSum
+  have plusIn : K[d + (d * d + 1)] ∈ K by typecheck
+  have minusIn : K[-d + (d * d + 1)] ∈ K by typecheck
+  constructor
+  . exact OrderedField.positive_factor with ordered, twoIn, plusIn, two, upSum
+  . exact OrderedField.positive_factor with ordered, twoIn, minusIn, two, downSum
+
+theorem monicAt.closed.ordered (hs x : Set)
+  requires list : List(R.carrier, hs)
+  requires xIn : x ∈ K
+  shows monicAt(R, hs, x) ∈ K
+proof
+  have comm := IsField.comm_ring with (ordered.left.right)
+  have oneIn : K[1] ∈ K by typecheck
+  unfold monicAt
+  exact hornerAt.closed at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, R.one, x, hs with comm, oneIn, xIn
+
+end Signs
+
+-- Every monic polynomial over a real closed field taking values of
+-- opposite signs at a < b has a root between them: by the fundamental
+-- theorem of algebra for R(√−1) it splits off a linear or a positive
+-- quadratic factor, and induction on the degree.
+section Monic
+variable (R lt : Set)
+hypothesis closed : RealClosedField(R, lt)
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+notation ring C := (complexPairs(R), imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R),
+  imaginaryMul(R), (R.one, R.zero))
+
+theorem monicAt.closed (hs x : Set)
+  requires list : List(R.carrier, hs)
+  requires xIn : x ∈ K
+  shows monicAt(R, hs, x) ∈ K
+proof
+  have ordered := closed.left
+  have comm := IsField.comm_ring with (ordered.left.right)
+  have oneIn : K[1] ∈ K by typecheck
+  unfold monicAt
+  exact hornerAt.closed at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, R.one, x, hs with comm, oneIn, xIn
+
+-- A nonreal root splits off (X − u)² + v², positive on R.
+theorem monicAt.quadratic (z hs : Set)
+  requires list : List(R.carrier, hs)
+  requires zIn : z ∈ complexPairs(R)
+  requires different : conjugation(R)(z) ≠ z
+  requires root : hornerAt{complexPairs(R)}(imaginaryAdd(R), imaginaryMul(R), (R.one, R.zero), z,
+    listMap{R.carrier}(realEmbedding(R), hs)) = (R.zero, R.zero)
+  shows ∃ h, List(R.carrier, h) ∧ length{R.carrier}(hs) = succ(succ(length{R.carrier}(h))) ∧
+    ∃ u ∈ K, ∃ v ∈ K, v ≠ K[0] ∧
+      ∀ x ∈ K, monicAt(R, hs, x) = K[((x - u) * (x - u) + v * v) * monicAt(R, h, x)]
+proof
+  have ordered := closed.left
+  have comm := IsField.comm_ring with (ordered.left.right)
+  have embeddingHom := realEmbedding.hom with ordered
+  have embedding := realEmbedding.function with ordered
+  have oneIn : K[1] ∈ K by typecheck
+  have zeroIn : K[0] ∈ K by typecheck
+  obtain ⟨h, hList, hLength, factorC⟩ := conjugation.quadratic_factor at R, lt, z, hs with ordered,
+    zIn, different, root
+  obtain ⟨u, uIn, v, vIn, zPair⟩ := complexPairs.cases with ordered, zIn
+  have negU : K[-u] ∈ K by typecheck
+  have negV : K[-v] ∈ K by typecheck
+  have negNegV : K[- -v] ∈ K by typecheck
+  have conjPair := conjugation.pair with ordered, uIn, vIn
+  have vNonzero : v ≠ K[0]
+    intro vZero
+    apply different
+    have same : K[-v] = v
+      rw vZero
+      ring
+    rw [zPair, conjPair, same]
+  refine ⟨h, hList, hLength, u, uIn, v, vIn, vNonzero, ?_⟩
+  intros x xIn
+  have ex := realEmbedding.apply with ordered, xIn
+  have exIn := FunctionBetween.apply_closed with embedding, xIn
+  have atX := factorC with realEmbedding(R)(x), exIn
+  have mapHs := hornerAt.map at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, complexPairs(R),
+    imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero),
+    realEmbedding(R), R.one, x, hs with comm, embeddingHom, oneIn, xIn
+  have mapH := hornerAt.map at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, complexPairs(R),
+    imaginaryAdd(R), (R.zero, R.zero), imaginaryNeg(R), imaginaryMul(R), (R.one, R.zero),
+    realEmbedding(R), R.one, x, h with comm, embeddingHom, oneIn, xIn
+  rw (IsRingHom.one with embeddingHom) at mapHs
+  rw (IsRingHom.one with embeddingHom) at mapH
+  rw [← mapHs, ← mapH] at atX
+  have hsValue := monicAt.closed with closed, list, xIn
+  have hValue := monicAt.closed with closed, hList, xIn
+  unfold monicAt at hsValue
+  unfold monicAt at hValue
+  have embedHs := realEmbedding.apply with ordered, hsValue
+  have embedH := realEmbedding.apply with ordered, hValue
+  rw [embedHs, embedH, ex, zPair, conjPair] at atX
+  rw [(imaginaryNeg.pair with ordered, uIn, vIn), (imaginaryNeg.pair with ordered, uIn, negV),
+    (imaginaryAdd.pair with ordered, xIn, zeroIn, negU, negV),
+    (imaginaryAdd.pair with ordered, xIn, zeroIn, negU, negNegV)] at atX
+  have a1 : K[x - u] ∈ K by typecheck
+  have b1 : K[0 - v] ∈ K by typecheck
+  have b2 : K[0 - -v] ∈ K by typecheck
+  rw (imaginaryMul.pair with ordered, a1, b2, hValue, zeroIn) at atX
+  have re : K[(x - u) * hornerAt{R.carrier}(R.add, R.mul, R.one, x, h) - (0 - -v) * 0] ∈ K by typecheck
+  have im : K[(x - u) * 0 + (0 - -v) * hornerAt{R.carrier}(R.add, R.mul, R.one, x, h)] ∈ K by typecheck
+  rw (imaginaryMul.pair with ordered, a1, b1, re, im) at atX
+  have first := orderedPair.first with atX
+  unfold monicAt
+  rw first
+  ring
+
+theorem monicAt.ivp (n : Nat)
+  shows ∀ hs, List(R.carrier, hs) → length{R.carrier}(hs) = n →
+    ∀ a ∈ K, ∀ b ∈ K, relates(lt, a, b) →
+    relates(lt, K[0], K[-(monicAt(R, hs, a) * monicAt(R, hs, b))]) →
+    ∃ c ∈ K, relates(lt, a, c) ∧ relates(lt, c, b) ∧ monicAt(R, hs, c) = K[0]
+proof
+  have ordered := closed.left
+  obtain ⟨field, order, _⟩ := ordered
+  have comm := IsField.comm_ring with (ordered.left.right)
+  have oneIn : K[1] ∈ K by typecheck
+  have zeroIn : K[0] ∈ K by typecheck
+  have embedding := realEmbedding.function with ordered
+  induction n using strong
+  intros hs hsList size a aIn b bIn less opposite
+  have aValue := monicAt.closed with closed, hsList, aIn
+  have bValue := monicAt.closed with closed, hsList, bIn
+  have shape := List.cases at R.carrier, hs with hsList
+  cases shape with empty | nonempty
+  . exfalso
+    have atA : monicAt(R, hs, a) = K[1]
+      unfold monicAt
+      rw [empty, hornerAt.nil]
+    have atB : monicAt(R, hs, b) = K[1]
+      unfold monicAt
+      rw [empty, hornerAt.nil]
+    rw [atA, atB] at opposite
+    have same : K[-(1 * 1)] = K[-1] by ring
+    rw same at opposite
+    exact OrderedField.not_both with ordered, oneIn, (OrderedField.one_positive with ordered), opposite
+  . obtain ⟨c0, c0In, t, tList, hsShape⟩ := nonempty
+    have hsNonempty : hs ≠ []
+      intro isEmpty
+      rw isEmpty at hsShape
+      exact List.nil_ne_cons with hsShape
+    obtain ⟨z, zIn, rootMonic⟩ := laplace.real_root at R, lt, hs with closed, hsNonempty
+    rw (monicValue.mapped_coefficients at R.carrier, complexPairs(R), imaginaryAdd(R), imaginaryMul(R),
+      realEmbedding(R), (R.one, R.zero), z, hs with embedding) at rootMonic
+    have trans := StrictLinearOrder.transitive with order
+    have tLength : length{R.carrier}(hs) = succ(length{R.carrier}(t))
+      rw hsShape
+      exact length.cons with c0In
+    by_cases fixed : conjugation(R)(z) = z
+    . obtain ⟨r, rIn, zShape⟩ := conjugation.fixed with ordered, zIn, fixed
+      rw zShape at rootMonic
+      have realRoot := realEmbedding.root with ordered, rIn, rootMonic
+      have rootAt : hornerAt{R.carrier}(R.add, R.mul, R.one, r, c0 :: t) = K[0]
+        unfold hornerAt
+        rw ← hsShape
+        exact realRoot
+      have quotient := hornerQuotient.closed at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, R.one,
+        r, t with comm, oneIn, rIn
+      have qLength := hornerQuotient.length at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, R.one,
+        r, t with comm, oneIn, rIn
+      have factorAt : ∀ x ∈ K, monicAt(R, hs, x) =
+          K[(x - r) * monicAt(R, hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t), x)]
+        intros x xIn
+        unfold monicAt
+        rw hsShape
+        exact factor.theorem at R.carrier, R.add, R.zero, R.neg, R.mul, R.one, R.one, r, x, c0, t
+          with comm, oneIn, rIn, xIn, c0In, rootAt
+      have qA := monicAt.closed with closed, quotient, aIn
+      have qB := monicAt.closed with closed, quotient, bIn
+      rw [(factorAt with a, aIn), (factorAt with b, bIn)] at opposite
+      have arIn : K[a - r] ∈ K by typecheck
+      have brIn : K[b - r] ∈ K by typecheck
+      have xIn : K[(a - r) * (b - r)] ∈ K by typecheck
+      have yIn : K[monicAt(R, hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t), a) *
+        monicAt(R, hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t), b)] ∈ K by typecheck
+      have regroup : K[-((a - r) * monicAt(R, hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t), a) *
+          ((b - r) * monicAt(R, hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t), b)))] =
+          K[-(((a - r) * (b - r)) * (monicAt(R, hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t), a) *
+            monicAt(R, hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t), b)))] by ring
+      rw regroup at opposite
+      cases (OrderedField.product_negative with ordered, xIn, yIn, opposite) with first | second
+      . obtain ⟨_, qNeg⟩ := first
+        have below : length{R.carrier}(hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t)) < n
+          rw [qLength, ← size, tLength]
+          arith
+        obtain ⟨c, cIn, ac, cb, qRoot⟩ := ih with
+          length{R.carrier}(hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t)), below,
+          hornerQuotient{R.carrier}(R.add, R.mul, R.one, r, t), quotient, rfl, a, aIn, b, bIn, less, qNeg
+        refine ⟨c, cIn, ac, cb, ?_⟩
+        rw [(factorAt with c, cIn), qRoot]
+        ring
+      . obtain ⟨xNeg, _⟩ := second
+        cases (OrderedField.product_negative with ordered, arIn, brIn, xNeg) with leftCase | rightCase
+        . exfalso
+          obtain ⟨p1, p2⟩ := leftCase
+          have ra := (OrderedField.less_iff with ordered, rIn, aIn).backward with p1
+          have same : K[-(b - r)] = K[r - b] by ring
+          rw same at p2
+          have br := (OrderedField.less_iff with ordered, bIn, rIn).backward with p2
+          have rb := trans with r, rIn, a, aIn, b, bIn, ra, less
+          have rr := trans with r, rIn, b, bIn, r, rIn, rb, br
+          exact (OrderedField.irreflexive with ordered, rIn) with rr
+        . obtain ⟨p1, p2⟩ := rightCase
+          have same : K[-(a - r)] = K[r - a] by ring
+          rw same at p1
+          have ar := (OrderedField.less_iff with ordered, aIn, rIn).backward with p1
+          have rb := (OrderedField.less_iff with ordered, rIn, bIn).backward with p2
+          refine ⟨r, rIn, ar, rb, ?_⟩
+          unfold monicAt
+          rw hsShape
+          exact rootAt
+    . obtain ⟨h, hList, hLength, u, uIn, v, vIn, vNonzero, factorAt⟩ := monicAt.quadratic with closed,
+        hsList, zIn, fixed, rootMonic
+      have positiveAt : ∀ x ∈ K, relates(lt, K[0], K[(x - u) * (x - u) + v * v])
+        intros x xIn
+        have xuIn : K[x - u] ∈ K by typecheck
+        have notBoth : ¬(K[x - u] = K[0] ∧ v = K[0])
+          intro both
+          exact vNonzero with both.right
+        exact OrderedField.sum_squares_positive with ordered, xuIn, vIn, notBoth
+      have hA := monicAt.closed with closed, hList, aIn
+      have hB := monicAt.closed with closed, hList, bIn
+      rw [(factorAt with a, aIn), (factorAt with b, bIn)] at opposite
+      have qaIn : K[(a - u) * (a - u) + v * v] ∈ K by typecheck
+      have qbIn : K[(b - u) * (b - u) + v * v] ∈ K by typecheck
+      have xIn : K[((a - u) * (a - u) + v * v) * ((b - u) * (b - u) + v * v)] ∈ K by typecheck
+      have yIn : K[-(monicAt(R, h, a) * monicAt(R, h, b))] ∈ K by typecheck
+      have regroup : K[-(((a - u) * (a - u) + v * v) * monicAt(R, h, a) *
+          (((b - u) * (b - u) + v * v) * monicAt(R, h, b)))] =
+          K[(((a - u) * (a - u) + v * v) * ((b - u) * (b - u) + v * v)) *
+            -(monicAt(R, h, a) * monicAt(R, h, b))] by ring
+      rw regroup at opposite
+      have xPos := OrderedField.positive_mul with ordered, qaIn, qbIn, (positiveAt with a, aIn),
+        (positiveAt with b, bIn)
+      have hNeg := OrderedField.positive_factor with ordered, xIn, yIn, xPos, opposite
+      have below : length{R.carrier}(h) < n
+        rw [← size, hLength]
+        arith
+      obtain ⟨c, cIn, ac, cb, hRoot⟩ := ih with length{R.carrier}(h), below, h, hList, rfl, a, aIn, b, bIn,
+        less, hNeg
+      refine ⟨c, cIn, ac, cb, ?_⟩
+      rw [(factorAt with c, cIn), hRoot]
+      ring
+
+-- The intermediate value property for every coefficient list: drop a zero
+-- leading coefficient, or divide by a nonzero one to reach a monic list.
+theorem valueAt.ivp (n : Nat)
+  shows ∀ cs, List(R.carrier, cs) → length{R.carrier}(cs) = n →
+    ∀ a ∈ K, ∀ b ∈ K, relates(lt, a, b) →
+    relates(lt, K[valueAt(R, cs, a) * valueAt(R, cs, b)], K[0]) →
+    ∃ c ∈ K, relates(lt, a, c) ∧ relates(lt, c, b) ∧ valueAt(R, cs, c) = K[0]
+proof
+  have ordered := closed.left
+  have field := ordered.left
+  have parts := field.right
+  have comm := IsField.comm_ring with parts
+  have ring : Ring(R) by typecheck
+  have hom := IsRingHom.identity with comm
+  have zeroIn : K[0] ∈ K by typecheck
+  have oneIn : K[1] ∈ K by typecheck
+  have zeroZero := OrderedField.irreflexive with ordered, zeroIn
+  have characteristic := OrderedField.characteristic_zero with ordered
+  induction n using strong
+  intros cs csList size a aIn b bIn less product
+  have vaIn := valueAt.closed at R, a, cs with field, aIn
+  have vbIn := valueAt.closed at R, b, cs with field, bIn
+  have shape := List.cases at R.carrier, cs with csList
+  cases shape with empty | nonempty
+  . exfalso
+    rw [empty, (valueAt.nil at R, a with field), (valueAt.nil at R, b with field)] at product
+    have same : K[0 * 0] = K[0] by ring
+    rw same at product
+    exact zeroZero with product
+  . obtain ⟨c0, c0In, t, tList, csShape⟩ := nonempty
+    have csNonempty : cs ≠ []
+      rw csShape
+      exact List.cons_ne_nil with c0In
+    have lIn := lastEntry.member at R.carrier, cs with csNonempty
+    have dsList := dropLast.carrier at R.carrier, cs with csList
+    by_cases zeroLead : lastEntry{R.carrier}(cs) = K[0]
+    . have dropA := valueAt.drop_last at R, cs, a with field, characteristic, aIn, zeroLead
+      have dropB := valueAt.drop_last at R, cs, b with field, characteristic, bIn, zeroLead
+      have shorter := dropLast.length_of at R.carrier, cs with csNonempty
+      have below : length{R.carrier}(dropLast{R.carrier}(cs)) < n
+        rw [← size, shorter]
+        arith
+      rw [← dropA, ← dropB] at product
+      obtain ⟨c, cIn, ac, cb, root⟩ := ih with length{R.carrier}(dropLast{R.carrier}(cs)), below,
+        dropLast{R.carrier}(cs), dsList, rfl, a, aIn, b, bIn, less, product
+      refine ⟨c, cIn, ac, cb, ?_⟩
+      have dropC := valueAt.drop_last at R, cs, c with field, characteristic, cIn, zeroLead
+      rw ← dropC
+      exact root
+    . obtain ⟨y, inverse⟩ := IsField.inverse_exists with parts, lIn, zeroLead
+      obtain ⟨_, yIn, cancels, _⟩ := inverse
+      have scaleClosed : ∀ w ∈ R.carrier, call2(R.mul, y, w) ∈ R.carrier
+        intros w wIn
+        typecheck
+      have msList := ringScale.closed at R.carrier, R.mul, y, dropLast{R.carrier}(cs) with scaleClosed
+      have scaledAt : ∀ x ∈ K, monicAt(R, ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs)), x) =
+          K[y * valueAt(R, cs, x)]
+        intros x xIn
+        have scale := hornerValue.scale at R.carrier, R.add, R.zero, R.neg, R.mul, R.one,
+          R.carrier, R.add, R.zero, R.neg, R.mul, R.one, identity(R.carrier), x, y,
+          lastEntry{R.carrier}(cs), dropLast{R.carrier}(cs) with comm, comm, hom, xIn, yIn, lIn
+        have ySame := identity.apply with yIn
+        rw [ySame, cancels] at scale
+        have horner := valueAt.horner with ring, csList, csNonempty, xIn
+        unfold hornerAt at horner
+        rw ← horner at scale
+        unfold monicAt
+        unfold hornerAt
+        exact scale
+      have yNonzero : y ≠ K[0]
+        intro yZero
+        have bad : K[1] = K[0]
+          rw [← cancels, yZero]
+          ring
+        have positive := OrderedField.one_positive with ordered
+        rw bad at positive
+        exact zeroZero with positive
+      have productIn : K[valueAt(R, cs, a) * valueAt(R, cs, b)] ∈ K by typecheck
+      have negative := (OrderedField.negative_iff with ordered, productIn).forward with product
+      have square := OrderedField.square_positive with ordered, yIn, yNonzero
+      have yy : K[y * y] ∈ K by typecheck
+      have negIn : K[-(valueAt(R, cs, a) * valueAt(R, cs, b))] ∈ K by typecheck
+      have scaled := OrderedField.positive_mul with ordered, yy, negIn, square, negative
+      have regroup : K[y * y * -(valueAt(R, cs, a) * valueAt(R, cs, b))] =
+          K[-((y * valueAt(R, cs, a)) * (y * valueAt(R, cs, b)))] by ring
+      rw [regroup, ← (scaledAt with a, aIn), ← (scaledAt with b, bIn)] at scaled
+      obtain ⟨c, cIn, ac, cb, root⟩ := monicAt.ivp at R, lt,
+        length{R.carrier}(ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs))) with closed,
+        ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs)), msList, rfl, a, aIn, b, bIn, less, scaled
+      refine ⟨c, cIn, ac, cb, ?_⟩
+      rw (scaledAt with c, cIn) at root
+      have vcIn := valueAt.closed at R, c, cs with field, cIn
+      have recovered : valueAt(R, cs, c) = K[lastEntry{R.carrier}(cs) * (y * valueAt(R, cs, c))]
+        linear_combination -(valueAt(R, cs, c)) * cancels
+      rw [recovered, root]
+      ring
+
+end Monic
+-- Every polynomial taking values of opposite signs at a < b has a root
+-- between them.
+predicate PolynomialIVP (R lt : Set) :=
+  ∀ cs, List(Ring.carrier(R), cs) → ∀ a ∈ Ring.carrier(R), ∀ b ∈ Ring.carrier(R),
+    relates(lt, a, b) →
+    relates(lt, call2(Ring.mul(R), valueAt(R, cs, a), valueAt(R, cs, b)), Ring.zero(R)) →
+    ∃ c ∈ Ring.carrier(R), relates(lt, a, c) ∧ relates(lt, c, b) ∧ valueAt(R, cs, c) = Ring.zero(R)
+
+-- The sign of the last nonzero coefficient, and its sign at −∞.
+predicate Dominates (R lt cs B : Set) :=
+  ∀ ξ ∈ Ring.carrier(R), relates(lt, B, ξ) →
+    (relates(lt, Ring.zero(R), valueAt(R, cs, ξ)) ↔
+      relates(lt, Ring.zero(R), lastEntry{Ring.carrier(R)}(cs)))
+
+-- A monic polynomial is at least 1 far to the right, and far to the left at
+-- least 1 in absolute value with the sign of (−1)^degree. The bound grows by
+-- d² + 1 with each lower coefficient d.
+section Bounds
+variable (R lt : Set)
+hypothesis ordered : OrderedField(R, lt)
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+
+theorem monicAt.cons (d ξ : Set) (t : List(R.carrier))
+  requires dIn : d ∈ K
+  shows monicAt(R, d :: t, ξ) = K[d + ξ * monicAt(R, t, ξ)]
+proof
+  unfold monicAt
+  exact hornerAt.cons at R.carrier, R.add, R.mul, R.one, ξ, d, t with dIn
+
+theorem monicAt.eventually_right (hs : List(R.carrier))
+  shows ∃ T ∈ K, ¬relates(lt, T, K[1]) ∧
+    ∀ ξ ∈ K, relates(lt, T, ξ) → ¬relates(lt, monicAt(R, hs, ξ), K[1])
+proof
+  have oneIn : K[1] ∈ K by typecheck
+  have zeroIn : K[0] ∈ K by typecheck
+  have one := OrderedField.one_positive with ordered
+  have comm := IsField.comm_ring with (ordered.left.right)
+  induction hs
+  | List.nil =>
+    refine ⟨K[1], oneIn, (OrderedField.irreflexive with ordered, oneIn), ?_⟩
+    intros ξ ξIn above
+    unfold monicAt
+    rw hornerAt.nil
+    exact OrderedField.irreflexive with ordered, oneIn
+  | List.cons(d, t) using ih =>
+    have dIn : d ∈ K by assumption
+    have tList : List(R.carrier, t) by assumption
+    obtain ⟨T0, T0In, T0ge, above⟩ := ih
+    have eIn : K[d * d + 1] ∈ K by typecheck
+    obtain ⟨dePos, _⟩ := OrderedField.square_dominates with ordered, dIn
+    have ePos := OrderedField.nonneg_add_pos with ordered, (by typecheck : K[d * d] ∈ K), oneIn,
+      (OrderedField.square_nonnegative with ordered, dIn), one
+    have TIn : K[T0 + (d * d + 1)] ∈ K by typecheck
+    have T0m1 := (OrderedField.ge_iff with ordered, T0In, oneIn).forward with T0ge
+    have T0m1In : K[T0 - 1] ∈ K by typecheck
+    have Tm1 := OrderedField.nonneg_add_pos with ordered, T0m1In, eIn, T0m1, ePos
+    have TSame : K[T0 - 1 + (d * d + 1)] = K[T0 + (d * d + 1) - 1] by ring
+    rw TSame at Tm1
+    have Tge : ¬relates(lt, K[T0 + (d * d + 1)], K[1])
+      apply (OrderedField.ge_iff with ordered, TIn, oneIn).backward
+      right
+      exact Tm1
+    refine ⟨K[T0 + (d * d + 1)], TIn, Tge, ?_⟩
+    intros ξ ξIn Tξ
+    have T0T : relates(lt, T0, K[T0 + (d * d + 1)])
+      apply (OrderedField.less_iff with ordered, T0In, TIn).backward
+      have same : K[T0 + (d * d + 1) - T0] = K[d * d + 1] by ring
+      rw same
+      exact ePos
+    have order := ordered.right.left
+    have T0ξ := (StrictLinearOrder.transitive with order) with T0, T0In, K[T0 + (d * d + 1)], TIn, ξ, ξIn, T0T, Tξ
+    have mge := above with ξ, ξIn, T0ξ
+    have mIn := monicAt.closed.ordered with ordered, tList, ξIn
+    have mNonneg := (OrderedField.ge_iff with ordered, mIn, oneIn).forward with mge
+    have oneT := OrderedField.lt_le at R, lt, K[0], K[1], K[T0 + (d * d + 1)] with ordered, zeroIn, oneIn, TIn, one, Tge
+    have ξPos := (StrictLinearOrder.transitive with order) with K[0], zeroIn, K[T0 + (d * d + 1)], TIn, ξ, ξIn, oneT, Tξ
+    have ξNonneg : ξ = K[0] ∨ relates(lt, K[0], ξ)
+      right
+      exact ξPos
+    have m1In : K[monicAt(R, t, ξ) - 1] ∈ K by typecheck
+    have prod := OrderedField.nonnegative_mul with ordered, ξIn, m1In, ξNonneg, mNonneg
+    have gap := (OrderedField.less_iff with ordered, TIn, ξIn).forward with Tξ
+    have deIn : K[d + (d * d + 1)] ∈ K by typecheck
+    have gapIn : K[ξ - (T0 + (d * d + 1))] ∈ K by typecheck
+    have s1 := OrderedField.positive_add with ordered, deIn, gapIn, dePos, gap
+    have s1In : K[d + (d * d + 1) + (ξ - (T0 + (d * d + 1)))] ∈ K by typecheck
+    have s2 := OrderedField.nonneg_add_pos with ordered, T0m1In, s1In, T0m1, s1
+    have s2In : K[T0 - 1 + (d + (d * d + 1) + (ξ - (T0 + (d * d + 1))))] ∈ K by typecheck
+    have prodIn : K[ξ * (monicAt(R, t, ξ) - 1)] ∈ K by typecheck
+    have s3 := OrderedField.nonneg_add_pos with ordered, prodIn, s2In, prod, s2
+    have stepIn : K[d + ξ * monicAt(R, t, ξ)] ∈ K by typecheck
+    rw (monicAt.cons with ordered, dIn)
+    apply (OrderedField.ge_iff with ordered, stepIn, oneIn).backward
+    right
+    have same : K[ξ * (monicAt(R, t, ξ) - 1) + (T0 - 1 + (d + (d * d + 1) + (ξ - (T0 + (d * d + 1)))))] = K[d + ξ * monicAt(R, t, ξ) - 1] by ring
+    rw same at s3
+    exact s3
+
+theorem monicAt.eventually_left (hs : List(R.carrier))
+  shows ∃ T ∈ K, ¬relates(lt, T, K[1]) ∧
+    ∀ ξ ∈ K, relates(lt, ξ, K[-T]) →
+      (Even(length{R.carrier}(hs)) → ¬relates(lt, monicAt(R, hs, ξ), K[1])) ∧
+      (Odd(length{R.carrier}(hs)) → ¬relates(lt, K[-monicAt(R, hs, ξ)], K[1]))
+proof
+  have oneIn : K[1] ∈ K by typecheck
+  have zeroIn : K[0] ∈ K by typecheck
+  have one := OrderedField.one_positive with ordered
+  have comm := IsField.comm_ring with (ordered.left.right)
+  have order := ordered.right.left
+  induction hs
+  | List.nil =>
+    refine ⟨K[1], oneIn, (OrderedField.irreflexive with ordered, oneIn), ?_⟩
+    intros ξ ξIn below
+    constructor
+    . intro even
+      unfold monicAt
+      rw hornerAt.nil
+      exact OrderedField.irreflexive with ordered, oneIn
+    . intro odd
+      exfalso
+      rw length at odd
+      exact (Even.not_odd with Even.zero) with odd
+  | List.cons(d, t) using ih =>
+    have dIn : d ∈ K by assumption
+    have tList : List(R.carrier, t) by assumption
+    obtain ⟨T0, T0In, T0ge, above⟩ := ih
+    have eIn : K[(d * d + 1)] ∈ K by typecheck
+    obtain ⟨dePos, ndePos⟩ := OrderedField.square_dominates with ordered, dIn
+    have ePos := OrderedField.nonneg_add_pos with ordered, (by typecheck : K[d * d] ∈ K), oneIn,
+      (OrderedField.square_nonnegative with ordered, dIn), one
+    have TIn : K[(T0 + (d * d + 1))] ∈ K by typecheck
+    have T0m1 := (OrderedField.ge_iff with ordered, T0In, oneIn).forward with T0ge
+    have T0m1In : K[T0 - 1] ∈ K by typecheck
+    have Tm1 := OrderedField.nonneg_add_pos with ordered, T0m1In, eIn, T0m1, ePos
+    have TSame : K[T0 - 1 + (d * d + 1)] = K[(T0 + (d * d + 1)) - 1] by ring
+    rw TSame at Tm1
+    have Tge : ¬relates(lt, K[(T0 + (d * d + 1))], K[1])
+      apply (OrderedField.ge_iff with ordered, TIn, oneIn).backward
+      right
+      exact Tm1
+    refine ⟨K[(T0 + (d * d + 1))], TIn, Tge, ?_⟩
+    intros ξ ξIn ξT
+    have negTIn : K[-(T0 + (d * d + 1))] ∈ K by typecheck
+    have gap0 := (OrderedField.less_iff with ordered, ξIn, negTIn).forward with ξT
+    have gapSame : K[-(T0 + (d * d + 1)) - ξ] = K[-ξ - (T0 + (d * d + 1))] by ring
+    rw gapSame at gap0
+    have ηIn : K[-ξ] ∈ K by typecheck
+    have Tη := (OrderedField.less_iff with ordered, TIn, ηIn).backward with gap0
+    have T0T : relates(lt, T0, K[(T0 + (d * d + 1))])
+      apply (OrderedField.less_iff with ordered, T0In, TIn).backward
+      have same : K[(T0 + (d * d + 1)) - T0] = K[(d * d + 1)] by ring
+      rw same
+      exact ePos
+    have T0η := (StrictLinearOrder.transitive with order) with T0, T0In, K[(T0 + (d * d + 1))], TIn, K[-ξ], ηIn, T0T, Tη
+    have ξT0 : relates(lt, ξ, K[-T0])
+      have negT0In : K[-T0] ∈ K by typecheck
+      apply (OrderedField.less_iff with ordered, ξIn, negT0In).backward
+      have forward := (OrderedField.less_iff with ordered, T0In, ηIn).forward with T0η
+      have same : K[-ξ - T0] = K[-T0 - ξ] by ring
+      rw same at forward
+      exact forward
+    obtain ⟨evenCase, oddCase⟩ := above with ξ, ξIn, ξT0
+    have mIn := monicAt.closed.ordered with ordered, tList, ξIn
+    have oneT := OrderedField.lt_le at R, lt, K[0], K[1], K[(T0 + (d * d + 1))] with ordered, zeroIn, oneIn, TIn, one, Tge
+    have ηPos := (StrictLinearOrder.transitive with order) with K[0], zeroIn, K[(T0 + (d * d + 1))], TIn, K[-ξ], ηIn, oneT, Tη
+    have ηNonneg : K[-ξ] = K[0] ∨ relates(lt, K[0], K[-ξ])
+      right
+      exact ηPos
+    have gap := (OrderedField.less_iff with ordered, TIn, ηIn).forward with Tη
+    have gapIn : K[-ξ - (T0 + (d * d + 1))] ∈ K by typecheck
+    have lengthCons := length.cons with dIn
+    rw (monicAt.cons with ordered, dIn)
+    constructor
+    . intro even
+      rw lengthCons at even
+      have oddT : Odd(length{R.carrier}(t))
+        cases (parity.exhaustive at length{R.carrier}(t)) with evenT | oddT
+        . exfalso
+          exact (Odd.not_even with (Odd.succ_of_even with evenT)) with even
+        . exact oddT
+      have mge := oddCase with oddT
+      have negMIn : K[-monicAt(R, t, ξ)] ∈ K by typecheck
+      have mNonneg := (OrderedField.ge_iff with ordered, negMIn, oneIn).forward with mge
+      have m1In : K[-monicAt(R, t, ξ) - 1] ∈ K by typecheck
+      have prod := OrderedField.nonnegative_mul with ordered, ηIn, m1In, ηNonneg, mNonneg
+      have deIn : K[d + (d * d + 1)] ∈ K by typecheck
+      have s1 := OrderedField.positive_add with ordered, deIn, gapIn, dePos, gap
+      have s1In : K[d + (d * d + 1) + (-ξ - (T0 + (d * d + 1)))] ∈ K by typecheck
+      have s2 := OrderedField.nonneg_add_pos with ordered, T0m1In, s1In, T0m1, s1
+      have s2In : K[T0 - 1 + (d + (d * d + 1) + (-ξ - (T0 + (d * d + 1))))] ∈ K by typecheck
+      have prodIn : K[-ξ * (-monicAt(R, t, ξ) - 1)] ∈ K by typecheck
+      have s3 := OrderedField.nonneg_add_pos with ordered, prodIn, s2In, prod, s2
+      have stepIn : K[d + ξ * monicAt(R, t, ξ)] ∈ K by typecheck
+      apply (OrderedField.ge_iff with ordered, stepIn, oneIn).backward
+      right
+      have same : K[-ξ * (-monicAt(R, t, ξ) - 1) + (T0 - 1 + (d + (d * d + 1) + (-ξ - (T0 + (d * d + 1)))))] = K[d + ξ * monicAt(R, t, ξ) - 1] by ring
+      rw same at s3
+      exact s3
+    . intro odd
+      rw lengthCons at odd
+      have evenT : Even(length{R.carrier}(t))
+        cases (parity.exhaustive at length{R.carrier}(t)) with evenT | oddT
+        . exact evenT
+        . exfalso
+          exact (Odd.not_even with odd) with (Even.succ_of_odd with oddT)
+      have mge := evenCase with evenT
+      have mNonneg := (OrderedField.ge_iff with ordered, mIn, oneIn).forward with mge
+      have m1In : K[monicAt(R, t, ξ) - 1] ∈ K by typecheck
+      have prod := OrderedField.nonnegative_mul with ordered, ηIn, m1In, ηNonneg, mNonneg
+      have deIn : K[-d + (d * d + 1)] ∈ K by typecheck
+      have s1 := OrderedField.positive_add with ordered, deIn, gapIn, ndePos, gap
+      have s1In : K[-d + (d * d + 1) + (-ξ - (T0 + (d * d + 1)))] ∈ K by typecheck
+      have s2 := OrderedField.nonneg_add_pos with ordered, T0m1In, s1In, T0m1, s1
+      have s2In : K[T0 - 1 + (-d + (d * d + 1) + (-ξ - (T0 + (d * d + 1))))] ∈ K by typecheck
+      have prodIn : K[-ξ * (monicAt(R, t, ξ) - 1)] ∈ K by typecheck
+      have s3 := OrderedField.nonneg_add_pos with ordered, prodIn, s2In, prod, s2
+      have stepIn : K[-(d + ξ * monicAt(R, t, ξ))] ∈ K by typecheck
+      apply (OrderedField.ge_iff with ordered, stepIn, oneIn).backward
+      right
+      have same : K[-ξ * (monicAt(R, t, ξ) - 1) + (T0 - 1 + (-d + (d * d + 1) + (-ξ - (T0 + (d * d + 1)))))] = K[-(d + ξ * monicAt(R, t, ξ)) - 1] by ring
+      rw same at s3
+      exact s3
+
+theorem ringScale.length (y : Set) (xs : List(R.carrier))
+  requires yIn : y ∈ K
+  shows length{R.carrier}(ringScale{R.carrier}(R.mul, y, xs)) = length{R.carrier}(xs)
+proof
+  have scaleClosed : ∀ w ∈ R.carrier, call2(R.mul, y, w) ∈ R.carrier
+    intros w wIn
+    typecheck
+  induction xs
+  | List.nil =>
+    rw ringScale
+  | List.cons(d, rest) using ih =>
+    have dIn : d ∈ K by assumption
+    have restList : List(R.carrier, rest) by assumption
+    have productIn : K[y * d] ∈ K by typecheck
+    have restScaled := ringScale.closed at R.carrier, R.mul, y, rest with scaleClosed
+    rw [ringScale, (length.cons with productIn), (length.cons with dIn), ih]
+
+-- Dividing by the leading coefficient gives a monic polynomial of one
+-- degree less in its lower coefficients.
+theorem valueAt.monic_form (cs : Set)
+  requires list : List(R.carrier, cs)
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{R.carrier}(cs) ≠ K[0]
+  shows ∃ y ∈ K, K[y * lastEntry{R.carrier}(cs)] = K[1] ∧ List(R.carrier, ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs))) ∧
+    length{R.carrier}(cs) = succ(length{R.carrier}(ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs)))) ∧
+    ∀ x ∈ K, monicAt(R, ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs)), x) = K[y * valueAt(R, cs, x)]
+proof
+  have field := ordered.left
+  have parts := field.right
+  have comm := IsField.comm_ring with parts
+  have ring : Ring(R) by typecheck
+  have hom := IsRingHom.identity with comm
+  have lIn := lastEntry.member at R.carrier, cs with nonempty
+  obtain ⟨y, inverse⟩ := IsField.inverse_exists with parts, lIn, leading
+  obtain ⟨_, yIn, cancels, _⟩ := inverse
+  have scaleClosed : ∀ w ∈ R.carrier, call2(R.mul, y, w) ∈ R.carrier
+    intros w wIn
+    typecheck
+  have dsList := dropLast.carrier at R.carrier, cs with list
+  have msList := ringScale.closed at R.carrier, R.mul, y, dropLast{R.carrier}(cs) with scaleClosed
+  have shorter := dropLast.length_of at R.carrier, cs with nonempty
+  have scaledLength := ringScale.length with ordered, yIn, dsList
+  refine ⟨y, yIn, cancels, msList, ?_, ?_⟩
+  . rw [scaledLength]
+    exact shorter
+  . intros x xIn
+    have scale := hornerValue.scale at R.carrier, R.add, R.zero, R.neg, R.mul, R.one,
+      R.carrier, R.add, R.zero, R.neg, R.mul, R.one, identity(R.carrier), x, y,
+      lastEntry{R.carrier}(cs), dropLast{R.carrier}(cs) with comm, comm, hom, xIn, yIn, lIn
+    have ySame := identity.apply with yIn
+    rw [ySame, cancels] at scale
+    have horner := valueAt.horner with ring, list, nonempty, xIn
+    unfold hornerAt at horner
+    rw ← horner at scale
+    unfold monicAt
+    unfold hornerAt
+    exact scale
+
+-- Far to the right a polynomial has the sign of its leading coefficient.
+theorem valueAt.eventually_right (cs : Set)
+  requires list : List(R.carrier, cs)
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{R.carrier}(cs) ≠ K[0]
+  shows ∃ B ∈ K, ∀ ξ ∈ K, relates(lt, B, ξ) → relates(lt, K[0], K[valueAt(R, cs, ξ) * lastEntry{R.carrier}(cs)])
+proof
+  have field := ordered.left
+  have oneIn : K[1] ∈ K by typecheck
+  have zeroIn : K[0] ∈ K by typecheck
+  have one := OrderedField.one_positive with ordered
+  have lIn := lastEntry.member at R.carrier, cs with nonempty
+  obtain ⟨y, yIn, inverse, msList, msLength, scaled⟩ := valueAt.monic_form with ordered, list, nonempty, leading
+  obtain ⟨T, TIn, _, far⟩ := monicAt.eventually_right at R, lt, ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs)) with ordered
+  refine ⟨T, TIn, ?_⟩
+  intros ξ ξIn Tξ
+  have atLeast := far with ξ, ξIn, Tξ
+  have mIn := monicAt.closed.ordered with ordered, msList, ξIn
+  have positive := OrderedField.lt_le at R, lt, K[0], K[1], monicAt(R, ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs)), ξ) with ordered, zeroIn, oneIn,
+    mIn, one, atLeast
+  rw (scaled with ξ, ξIn) at positive
+  have square := OrderedField.square_positive with ordered, lIn, leading
+  have fIn := valueAt.closed at R, ξ, cs with field, ξIn
+  have yfIn : K[y * valueAt(R, cs, ξ)] ∈ K by typecheck
+  have llIn : K[lastEntry{R.carrier}(cs) * lastEntry{R.carrier}(cs)] ∈ K by typecheck
+  have product := OrderedField.positive_mul with ordered, yfIn, llIn, positive, square
+  have same : K[y * valueAt(R, cs, ξ) * (lastEntry{R.carrier}(cs) * lastEntry{R.carrier}(cs))] = K[valueAt(R, cs, ξ) * lastEntry{R.carrier}(cs)]
+    linear_combination (valueAt(R, cs, ξ) * lastEntry{R.carrier}(cs)) * inverse
+  rw same at product
+  exact product
+
+-- Far to the left the sign is that of the leading coefficient times (−1)^degree.
+theorem valueAt.eventually_left (cs : Set)
+  requires list : List(R.carrier, cs)
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{R.carrier}(cs) ≠ K[0]
+  shows ∃ B ∈ K, ∀ ξ ∈ K, relates(lt, ξ, B) →
+    (Odd(length{R.carrier}(cs)) → relates(lt, K[0], K[valueAt(R, cs, ξ) * lastEntry{R.carrier}(cs)])) ∧
+    (Even(length{R.carrier}(cs)) → relates(lt, K[0], K[-(valueAt(R, cs, ξ) * lastEntry{R.carrier}(cs))]))
+proof
+  have field := ordered.left
+  have oneIn : K[1] ∈ K by typecheck
+  have zeroIn : K[0] ∈ K by typecheck
+  have one := OrderedField.one_positive with ordered
+  have lIn := lastEntry.member at R.carrier, cs with nonempty
+  obtain ⟨y, yIn, inverse, msList, msLength, scaled⟩ := valueAt.monic_form with ordered, list, nonempty, leading
+  obtain ⟨T, TIn, _, far⟩ := monicAt.eventually_left at R, lt, ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs)) with ordered
+  have negTIn : K[-T] ∈ K by typecheck
+  refine ⟨K[-T], negTIn, ?_⟩
+  intros ξ ξIn ξT
+  obtain ⟨evenCase, oddCase⟩ := far with ξ, ξIn, ξT
+  have mIn := monicAt.closed.ordered with ordered, msList, ξIn
+  have square := OrderedField.square_positive with ordered, lIn, leading
+  have fIn := valueAt.closed at R, ξ, cs with field, ξIn
+  have llIn : K[lastEntry{R.carrier}(cs) * lastEntry{R.carrier}(cs)] ∈ K by typecheck
+  constructor
+  . intro odd
+    rw msLength at odd
+    have even : Even(length{R.carrier}(ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs))))
+      cases (parity.exhaustive at length{R.carrier}(ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs)))) with evenM | oddM
+      . exact evenM
+      . exfalso
+        exact (Odd.not_even with odd) with (Even.succ_of_odd with oddM)
+    have atLeast := evenCase with even
+    have positive := OrderedField.lt_le at R, lt, K[0], K[1], monicAt(R, ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs)), ξ) with ordered, zeroIn, oneIn,
+      mIn, one, atLeast
+    rw (scaled with ξ, ξIn) at positive
+    have yfIn : K[y * valueAt(R, cs, ξ)] ∈ K by typecheck
+    have product := OrderedField.positive_mul with ordered, yfIn, llIn, positive, square
+    have same : K[y * valueAt(R, cs, ξ) * (lastEntry{R.carrier}(cs) * lastEntry{R.carrier}(cs))] = K[valueAt(R, cs, ξ) * lastEntry{R.carrier}(cs)]
+      linear_combination (valueAt(R, cs, ξ) * lastEntry{R.carrier}(cs)) * inverse
+    rw same at product
+    exact product
+  . intro even
+    rw msLength at even
+    have odd : Odd(length{R.carrier}(ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs))))
+      cases (parity.exhaustive at length{R.carrier}(ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs)))) with evenM | oddM
+      . exfalso
+        exact (Odd.not_even with (Odd.succ_of_even with evenM)) with even
+      . exact oddM
+    have atLeast := oddCase with odd
+    have negMIn : K[-monicAt(R, ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs)), ξ)] ∈ K by typecheck
+    have positive := OrderedField.lt_le at R, lt, K[0], K[1], K[-monicAt(R, ringScale{R.carrier}(R.mul, y, dropLast{R.carrier}(cs)), ξ)] with ordered, zeroIn, oneIn,
+      negMIn, one, atLeast
+    rw (scaled with ξ, ξIn) at positive
+    have yfIn : K[-(y * valueAt(R, cs, ξ))] ∈ K by typecheck
+    have product := OrderedField.positive_mul with ordered, yfIn, llIn, positive, square
+    have same : K[-(y * valueAt(R, cs, ξ)) * (lastEntry{R.carrier}(cs) * lastEntry{R.carrier}(cs))] = K[-(valueAt(R, cs, ξ) * lastEntry{R.carrier}(cs))]
+      linear_combination (-(valueAt(R, cs, ξ) * lastEntry{R.carrier}(cs))) * inverse
+    rw same at product
+    exact product
+
+end Bounds
+
+-- The analysis that the sign diagrams use: sign constancy, finitely many
+-- roots, and room between a point and the nearest element of a finite set.
+section Analysis
+variable (R lt : Set)
+hypothesis closed : RealClosedField(R, lt)
+notation ring K := (R.carrier, R.add, R.zero, R.neg, R.mul, R.one)
+
+-- Without a root on [u, v] a polynomial keeps its sign there.
+theorem valueAt.sign_constant (cs u v : Set)
+  requires list : List(R.carrier, cs)
+  requires uIn : u ∈ K
+  requires vIn : v ∈ K
+  requires order : ¬relates(lt, v, u)
+  requires noRoot : ∀ x ∈ K, ¬relates(lt, x, u) → ¬relates(lt, v, x) → valueAt(R, cs, x) ≠ K[0]
+  shows relates(lt, K[0], K[valueAt(R, cs, u) * valueAt(R, cs, v)])
+proof
+  have ordered := closed.left
+  have field := ordered.left
+  have uu := OrderedField.irreflexive with ordered, uIn
+  have vv := OrderedField.irreflexive with ordered, vIn
+  have fu := noRoot with u, uIn, uu, order
+  have fv := noRoot with v, vIn, order, vv
+  have fuIn := valueAt.closed at R, u, cs with field, uIn
+  have fvIn := valueAt.closed at R, v, cs with field, vIn
+  have productIn : K[valueAt(R, cs, u) * valueAt(R, cs, v)] ∈ K by typecheck
+  cases (OrderedField.trichotomy with ordered, productIn) with zero | signed
+  . exfalso
+    exact (product.nonzero at R, valueAt(R, cs, u), valueAt(R, cs, v) with field, fuIn, fvIn, fu, fv) with zero
+  . cases signed with positive | negative
+    . exact positive
+    . exfalso
+      have below := (OrderedField.negative_iff with ordered, productIn).backward with negative
+      cases (OrderedField.compare with ordered, uIn, vIn) with same | ordered2
+      . rw ← same at negative
+        have square := OrderedField.square_positive with ordered, fuIn, fu
+        have squareIn : K[valueAt(R, cs, u) * valueAt(R, cs, u)] ∈ K by typecheck
+        exact OrderedField.not_both with ordered, squareIn, square, negative
+      . cases ordered2 with less | more
+        . obtain ⟨c, cIn, uc, cv, root⟩ := valueAt.ivp at R, lt, length{R.carrier}(cs) with closed, cs, list,
+            rfl, u, uIn, v, vIn, less, below
+          have cu := OrderedField.asymmetric with ordered, uIn, cIn, uc
+          have vc := OrderedField.asymmetric with ordered, cIn, vIn, cv
+          exact (noRoot with c, cIn, cu, vc) with root
+        . exact order with more
+
+-- A polynomial with a nonzero leading coefficient has finitely many roots.
+theorem valueAt.roots_finite (cs : Set)
+  requires list : List(R.carrier, cs)
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{R.carrier}(cs) ≠ K[0]
+  shows Finite({x ∈ R.carrier | valueAt(R, cs, x) = K[0]})
+proof
+  have ordered := closed.left
+  have field := ordered.left
+  have parts := field.right
+  have ring : Ring(R) by typecheck
+  have lIn := lastEntry.member at R.carrier, cs with nonempty
+  have dsList := dropLast.carrier at R.carrier, cs with list
+  have finite := hornerRoots.finite at R.carrier, R.add, R.zero, R.neg, R.mul, R.one,
+    lastEntry{R.carrier}(cs), dropLast{R.carrier}(cs) with parts, lIn, leading
+  have subset : {x ∈ R.carrier | valueAt(R, cs, x) = K[0]} ⊆
+      hornerRoots{R.carrier}(R.add, R.zero, R.mul, lastEntry{R.carrier}(cs), dropLast{R.carrier}(cs))
+    intros x member
+    simp at member
+    obtain ⟨xIn, root⟩ := member
+    have horner := valueAt.horner with ring, list, nonempty, xIn
+    rw horner at root
+    unfold hornerRoots
+    simp [xIn, root]
+  exact Finite.subset with finite, subset
+
+-- Right of u there is room before the next element of a finite set.
+theorem near.right (S u v : Set)
+  requires sub : S ⊆ R.carrier
+  requires finite : Finite(S)
+  requires uIn : u ∈ K
+  requires vIn : v ∈ K
+  requires less : relates(lt, u, v)
+  shows ∃ w ∈ K, relates(lt, u, w) ∧ ¬relates(lt, v, w) ∧
+    ∀ x ∈ S, relates(lt, u, x) → relates(lt, w, x)
+proof
+  have ordered := closed.left
+  have order := ordered.right.left
+  induction finite with G a
+  | empty =>
+    refine ⟨v, vIn, less, (OrderedField.irreflexive with ordered, vIn), ?_⟩
+    intros x hx
+    simp at hx
+  | insert using ih =>
+    obtain ⟨w, wIn, uw, wv, above⟩ := ih
+    by_cases inside : relates(lt, u, a) ∧ ¬relates(lt, w, a)
+    . obtain ⟨m, mIn, um, ma⟩ := OrderedField.between with ordered, uIn, aMember, inside.left
+      have mw := OrderedField.lt_le at R, lt, m, a, w with ordered, mIn, aMember, wIn, ma, inside.right
+      have mv := OrderedField.lt_le at R, lt, m, w, v with ordered, mIn, wIn, vIn, mw, wv
+      refine ⟨m, mIn, um, (OrderedField.asymmetric with ordered, mIn, vIn, mv), ?_⟩
+      intros x hx ux
+      cases (union2.membership.forward with hx) with inG | isA
+      . have xIn := GSubset with x, inG
+        exact (StrictLinearOrder.transitive with order) with m, mIn, w, wIn, x, xIn, mw, (above with x, inG, ux)
+      . have same := singleton.membership.forward with isA
+        rw same
+        exact ma
+    . refine ⟨w, wIn, uw, wv, ?_⟩
+      intros x hx ux
+      cases (union2.membership.forward with hx) with inG | isA
+      . exact above with x, inG, ux
+      . have same := singleton.membership.forward with isA
+        rw same at ux
+        rw same
+        by_contra notAbove
+        exact inside with ⟨ux, notAbove⟩
+
+-- Left of v there is room after the previous element of a finite set.
+theorem near.left (S u v : Set)
+  requires sub : S ⊆ R.carrier
+  requires finite : Finite(S)
+  requires uIn : u ∈ K
+  requires vIn : v ∈ K
+  requires less : relates(lt, u, v)
+  shows ∃ w ∈ K, relates(lt, w, v) ∧ ¬relates(lt, w, u) ∧
+    ∀ x ∈ S, relates(lt, x, v) → relates(lt, x, w)
+proof
+  have ordered := closed.left
+  have order := ordered.right.left
+  induction finite with G a
+  | empty =>
+    refine ⟨u, uIn, less, (OrderedField.irreflexive with ordered, uIn), ?_⟩
+    intros x hx
+    simp at hx
+  | insert using ih =>
+    obtain ⟨w, wIn, wv, uw, below⟩ := ih
+    by_cases inside : relates(lt, a, v) ∧ ¬relates(lt, a, w)
+    . obtain ⟨m, mIn, am, mv⟩ := OrderedField.between with ordered, aMember, vIn, inside.left
+      have wm := OrderedField.le_lt at R, lt, w, a, m with ordered, wIn, aMember, mIn, inside.right, am
+      have um := OrderedField.le_lt at R, lt, u, w, m with ordered, uIn, wIn, mIn, uw, wm
+      refine ⟨m, mIn, mv, (OrderedField.asymmetric with ordered, uIn, mIn, um), ?_⟩
+      intros x hx xv
+      cases (union2.membership.forward with hx) with inG | isA
+      . have xIn := GSubset with x, inG
+        exact (StrictLinearOrder.transitive with order) with x, xIn, w, wIn, m, mIn, (below with x, inG, xv), wm
+      . have same := singleton.membership.forward with isA
+        rw same
+        exact am
+    . refine ⟨w, wIn, wv, uw, ?_⟩
+      intros x hx xv
+      cases (union2.membership.forward with hx) with inG | isA
+      . exact below with x, inG, xv
+      . have same := singleton.membership.forward with isA
+        rw same at xv
+        rw same
+        by_contra notBelow
+        exact inside with ⟨xv, notBelow⟩
+
+-- At a root u, f = (X − u)·g and f' = g + (X − u)·g'.
+theorem quotientBy.values (cs u : Set)
+  requires list : List(R.carrier, cs)
+  requires uIn : u ∈ K
+  requires nonconstant : 1 < length{R.carrier}(cs)
+  requires root : valueAt(R, cs, u) = K[0]
+  shows ∀ x ∈ K, valueAt(R, cs, x) = K[(x - u) * valueAt(R, quotientBy{R.carrier}(R, u, cs), x)] ∧
+    valueAt(R, valueDerivative(R, cs), x) = K[valueAt(R, quotientBy{R.carrier}(R, u, cs), x) + (x - u) * valueAt(R, valueDerivative(R, quotientBy{R.carrier}(R, u, cs)), x)]
+proof
+  have ordered := closed.left
+  have field := ordered.left
+  have factor := quotientBy.factor at R, u, cs with field, uIn, nonconstant, root
+  have gList := quotientBy.closed at R, u, cs with field, uIn
+  have dgList := derivative.closed at R, quotientBy{R.carrier}(R, u, cs) with field
+  have product := linearTimes.derivative at R, u, quotientBy{R.carrier}(R, u, cs) with field, uIn
+  rw factor at product
+  intros x xIn
+  have value := linearTimes.value at R, u, x, quotientBy{R.carrier}(R, u, cs) with field, uIn, xIn
+  rw factor at value
+  unfold Ring.sub at value
+  have timesList := linearTimes.closed at R, u, valueDerivative(R, quotientBy{R.carrier}(R, u, cs)) with field, uIn
+  have sum := (listSum.value at R, x, quotientBy{R.carrier}(R, u, cs) with field, xIn) with
+    linearTimes{R.carrier}(R, u, valueDerivative(R, quotientBy{R.carrier}(R, u, cs))), timesList
+  have inner := linearTimes.value at R, u, x, valueDerivative(R, quotientBy{R.carrier}(R, u, cs)) with field, uIn, xIn
+  unfold Ring.sub at inner
+  constructor
+  . exact value
+  . rw [product, sum, inner]
+
+-- A constant list with a nonzero entry has no root.
+theorem constant.no_root (cs x : Set)
+  requires list : List(R.carrier, cs)
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{R.carrier}(cs) ≠ K[0]
+  requires xIn : x ∈ K
+  requires short : ¬(1 < length{R.carrier}(cs))
+  shows valueAt(R, cs, x) ≠ K[0]
+proof
+  have ordered := closed.left
+  have field := ordered.left
+  have shape := List.cases at R.carrier, cs with list
+  cases shape with empty | nonempty2
+  . exfalso
+    exact nonempty with empty
+  . obtain ⟨c, cIn, rest, restList, csShape⟩ := nonempty2
+    have restEmpty : rest = []
+      by_contra restNonempty
+      apply short
+      have restShape := List.cases at R.carrier, rest with restList
+      cases restShape with isNil | isCons
+      . exfalso
+        exact restNonempty with isNil
+      . obtain ⟨d, dIn, more, moreList, restSame⟩ := isCons
+        rw [csShape, restSame, (length.cons with cIn), (length.cons with dIn)]
+        arith
+    rw [csShape, restEmpty] at leading
+    rw [lastEntry] at leading
+    simp at leading
+    rw [csShape, restEmpty, (singleton.value at R, c, x with field, cIn, xIn)]
+    exact leading
+
+-- Just right of a root, f and f' share their sign.
+theorem local.sign_right (n : Nat)
+  shows ∀ cs, List(R.carrier, cs) → length{R.carrier}(cs) = n → cs ≠ [] →
+    lastEntry{R.carrier}(cs) ≠ K[0] →
+    ∀ u ∈ K, ∀ v ∈ K, relates(lt, u, v) → valueAt(R, cs, u) = K[0] →
+    (∀ x ∈ K, relates(lt, u, x) → ¬relates(lt, v, x) → valueAt(R, cs, x) ≠ K[0]) →
+    (∀ x ∈ K, relates(lt, u, x) → ¬relates(lt, v, x) → valueAt(R, valueDerivative(R, cs), x) ≠ K[0]) →
+    relates(lt, K[0], K[valueAt(R, cs, v) * valueAt(R, valueDerivative(R, cs), v)])
+proof
+  have ordered := closed.left
+  have field := ordered.left
+  have zeroIn : K[0] ∈ K by typecheck
+  have characteristic := OrderedField.characteristic_zero with ordered
+  induction n using strong
+  intros cs csList size nonempty leading u uIn v vIn less rootU noRoot noCritical
+  have dList := derivative.closed at R, cs with field
+  by_cases long : 1 < length{R.carrier}(cs)
+  . have gValues := quotientBy.values with closed, csList, uIn, long, rootU
+    have gList := quotientBy.closed at R, u, cs with field, uIn
+    have gLength := quotientBy.length at R, u, cs with field, uIn
+    have gLast := quotientBy.last at R, u, cs with field, uIn, long
+    have gdList := derivative.closed at R, quotientBy{R.carrier}(R, u, cs) with field
+    have gNoRoot : ∀ x ∈ K, relates(lt, u, x) → ¬relates(lt, v, x) → valueAt(R, quotientBy{R.carrier}(R, u, cs), x) ≠ K[0]
+      intros x xIn ux xv gZero
+      apply noRoot with x, xIn, ux, xv
+      have gdx := valueAt.closed at R, x, quotientBy{R.carrier}(R, u, cs) with field, xIn
+      have gx := gValues with x, xIn
+      rw [gx.left, gZero]
+      ring
+    have atSome : ∃ w ∈ K, relates(lt, u, w) ∧ ¬relates(lt, v, w) ∧
+        relates(lt, K[0], K[valueAt(R, cs, w) * valueAt(R, valueDerivative(R, cs), w)])
+      have guIn := valueAt.closed at R, u, quotientBy{R.carrier}(R, u, cs) with field, uIn
+      have gduIn := valueAt.closed at R, u, valueDerivative(R, quotientBy{R.carrier}(R, u, cs)) with field, uIn
+      by_cases gu : valueAt(R, quotientBy{R.carrier}(R, u, cs), u) = K[0]
+      . have gNonempty : quotientBy{R.carrier}(R, u, cs) ≠ []
+          intro gEmpty
+          have zero : length{R.carrier}(quotientBy{R.carrier}(R, u, cs)) = 0
+            rw gEmpty
+            rw length
+          rw zero at gLength
+          symm at gLength
+          exact (length.pred_nonzero at length{R.carrier}(cs) with long) with gLength
+        have gLead : lastEntry{R.carrier}(quotientBy{R.carrier}(R, u, cs)) ≠ K[0]
+          rw gLast
+          exact leading
+        have gLong : 1 < length{R.carrier}(quotientBy{R.carrier}(R, u, cs))
+          by_contra gShort
+          exact (constant.no_root with closed, gList, gNonempty, gLead, uIn, gShort) with gu
+        have gSize := length.two_more at length{R.carrier}(quotientBy{R.carrier}(R, u, cs)) with gLong
+        obtain ⟨gdSize, gdLast⟩ := derivative.last at R, quotientBy{R.carrier}(R, u, cs), length{R.carrier}(quotientBy{R.carrier}(R, u, cs)) - 2 with field,
+          characteristic, gSize
+        have gdNonempty : valueDerivative(R, quotientBy{R.carrier}(R, u, cs)) ≠ []
+          intro gdEmpty
+          have zero : length{R.carrier}(valueDerivative(R, quotientBy{R.carrier}(R, u, cs))) = 0
+            rw gdEmpty
+            rw length
+          rw zero at gdSize
+          symm at gdSize
+          exact (length.succ_nonzero at length{R.carrier}(quotientBy{R.carrier}(R, u, cs)) - 2) with gdSize
+        have natIn := ringNat.closed at R, succ(length{R.carrier}(quotientBy{R.carrier}(R, u, cs)) - 2) with field
+        have natNonzero := ringNat.nonzero at R, succ(length{R.carrier}(quotientBy{R.carrier}(R, u, cs)) - 2) with field, characteristic,
+          (length.succ_nonzero at length{R.carrier}(quotientBy{R.carrier}(R, u, cs)) - 2)
+        have gLeadIn := lastEntry.member at R.carrier, quotientBy{R.carrier}(R, u, cs) with gNonempty
+        have gdLead : lastEntry{R.carrier}(valueDerivative(R, quotientBy{R.carrier}(R, u, cs))) ≠ K[0]
+          rw gdLast
+          exact product.nonzero at R, ringNat(R, succ(length{R.carrier}(quotientBy{R.carrier}(R, u, cs)) - 2)),
+            lastEntry{R.carrier}(quotientBy{R.carrier}(R, u, cs)) with field, natIn, gLeadIn, natNonzero, gLead
+        have rootsFinite := valueAt.roots_finite at R, lt, valueDerivative(R, quotientBy{R.carrier}(R, u, cs)) with closed, gdList,
+          gdNonempty, gdLead
+        have rootsSub : {y ∈ R.carrier | valueAt(R, valueDerivative(R, quotientBy{R.carrier}(R, u, cs)), y) = K[0]} ⊆ R.carrier
+          intros x hx
+          simp at hx
+          exact hx.left
+        obtain ⟨w, wIn, uw, wv, beyond⟩ := near.right at R, lt, {y ∈ R.carrier | valueAt(R, valueDerivative(R, quotientBy{R.carrier}(R, u, cs)), y) = K[0]}, u, v
+          with closed, rootsSub, rootsFinite, uIn, vIn, less
+        have gdNoRoot : ∀ x ∈ K, relates(lt, u, x) → ¬relates(lt, w, x) → valueAt(R, valueDerivative(R, quotientBy{R.carrier}(R, u, cs)), x) ≠ K[0]
+          intros x xIn ux wx gdZero
+          have member : x ∈ {y ∈ R.carrier | valueAt(R, valueDerivative(R, quotientBy{R.carrier}(R, u, cs)), y) = K[0]}
+            simp [xIn, gdZero]
+          exact wx with (beyond with x, member, ux)
+        have gNoRootW : ∀ x ∈ K, relates(lt, u, x) → ¬relates(lt, w, x) → valueAt(R, quotientBy{R.carrier}(R, u, cs), x) ≠ K[0]
+          intros x xIn ux wx
+          exact gNoRoot with x, xIn, ux, (OrderedField.le_le at R, lt, x, w, v with ordered, xIn, wIn, vIn, wx, wv)
+        have below : length{R.carrier}(quotientBy{R.carrier}(R, u, cs)) < n
+          rw gLength
+          exact length.pred_less at length{R.carrier}(cs), n with size, long
+        have inner := ih with length{R.carrier}(quotientBy{R.carrier}(R, u, cs)), below, quotientBy{R.carrier}(R, u, cs), gList, rfl, gNonempty, gLead, u, uIn, w,
+          wIn, uw, gu, gNoRootW, gdNoRoot
+        refine ⟨w, wIn, uw, wv, ?_⟩
+        have gw0 := gValues with w, wIn
+        rw [gw0.left, gw0.right]
+        have gw := gNoRootW with w, wIn, uw, (OrderedField.irreflexive with ordered, wIn)
+        have gwIn := valueAt.closed at R, w, quotientBy{R.carrier}(R, u, cs) with field, wIn
+        have gdwIn := valueAt.closed at R, w, valueDerivative(R, quotientBy{R.carrier}(R, u, cs)) with field, wIn
+        have square := OrderedField.square_positive with ordered, gwIn, gw
+        have wu := (OrderedField.less_iff with ordered, uIn, wIn).forward with uw
+        have wuIn : K[w - u] ∈ K by typecheck
+        have squareIn : K[valueAt(R, quotientBy{R.carrier}(R, u, cs), w) * valueAt(R, quotientBy{R.carrier}(R, u, cs), w)] ∈ K by typecheck
+        have innerIn : K[valueAt(R, quotientBy{R.carrier}(R, u, cs), w) * valueAt(R, valueDerivative(R, quotientBy{R.carrier}(R, u, cs)), w)] ∈ K by typecheck
+        have wu2In : K[(w - u) * (w - u)] ∈ K by typecheck
+        have t1 := OrderedField.positive_mul with ordered, wuIn, squareIn, wu, square
+        have wu2 := OrderedField.positive_mul with ordered, wuIn, wuIn, wu, wu
+        have t2 := OrderedField.positive_mul with ordered, wu2In, innerIn, wu2, inner
+        have t1In : K[(w - u) * (valueAt(R, quotientBy{R.carrier}(R, u, cs), w) * valueAt(R, quotientBy{R.carrier}(R, u, cs), w))] ∈ K by typecheck
+        have t2In : K[(w - u) * (w - u) * (valueAt(R, quotientBy{R.carrier}(R, u, cs), w) * valueAt(R, valueDerivative(R, quotientBy{R.carrier}(R, u, cs)), w))] ∈ K by typecheck
+        have sum := OrderedField.positive_add with ordered, t1In, t2In, t1, t2
+        have regroup : K[(w - u) * valueAt(R, quotientBy{R.carrier}(R, u, cs), w) * (valueAt(R, quotientBy{R.carrier}(R, u, cs), w) + (w - u) * valueAt(R, valueDerivative(R, quotientBy{R.carrier}(R, u, cs)), w))] =
+            K[(w - u) * (valueAt(R, quotientBy{R.carrier}(R, u, cs), w) * valueAt(R, quotientBy{R.carrier}(R, u, cs), w)) + (w - u) * (w - u) * (valueAt(R, quotientBy{R.carrier}(R, u, cs), w) * valueAt(R, valueDerivative(R, quotientBy{R.carrier}(R, u, cs)), w))] by ring
+        rw regroup
+        exact sum
+      . have vu := OrderedField.asymmetric with ordered, uIn, vIn, less
+        refine ⟨v, vIn, less, (OrderedField.irreflexive with ordered, vIn), ?_⟩
+        have gUV : ∀ x ∈ K, ¬relates(lt, x, u) → ¬relates(lt, v, x) → valueAt(R, quotientBy{R.carrier}(R, u, cs), x) ≠ K[0]
+          intros x xIn xu vx
+          cases (OrderedField.compare with ordered, uIn, xIn) with same | ordered2
+          . rw ← same
+            exact gu
+          . cases ordered2 with ux | xu2
+            . exact gNoRoot with x, xIn, ux, vx
+            . exfalso
+              exact xu with xu2
+        have dAtU : valueAt(R, valueDerivative(R, cs), u) = valueAt(R, quotientBy{R.carrier}(R, u, cs), u)
+          have gu0 := gValues with u, uIn
+          rw gu0.right
+          ring
+        have dUV : ∀ x ∈ K, ¬relates(lt, x, u) → ¬relates(lt, v, x) → valueAt(R, valueDerivative(R, cs), x) ≠ K[0]
+          intros x xIn xu vx
+          cases (OrderedField.compare with ordered, uIn, xIn) with same | ordered2
+          . rw [← same, dAtU]
+            exact gu
+          . cases ordered2 with ux | xu2
+            . exact noCritical with x, xIn, ux, vx
+            . exfalso
+              exact xu with xu2
+        have gSign := valueAt.sign_constant at R, lt, quotientBy{R.carrier}(R, u, cs), u, v with closed, gList, uIn, vIn, vu, gUV
+        have dSign := valueAt.sign_constant at R, lt, valueDerivative(R, cs), u, v with closed, dList, uIn,
+          vIn, vu, dUV
+        rw dAtU at dSign
+        have gvIn := valueAt.closed at R, v, quotientBy{R.carrier}(R, u, cs) with field, vIn
+        have dvIn := valueAt.closed at R, v, valueDerivative(R, cs) with field, vIn
+        have p1In : K[valueAt(R, quotientBy{R.carrier}(R, u, cs), u) * valueAt(R, quotientBy{R.carrier}(R, u, cs), v)] ∈ K by typecheck
+        have p2In : K[valueAt(R, quotientBy{R.carrier}(R, u, cs), u) * valueAt(R, valueDerivative(R, cs), v)] ∈ K by typecheck
+        have both := OrderedField.positive_mul with ordered, p1In, p2In, gSign, dSign
+        have regroup : K[valueAt(R, quotientBy{R.carrier}(R, u, cs), u) * valueAt(R, quotientBy{R.carrier}(R, u, cs), v) * (valueAt(R, quotientBy{R.carrier}(R, u, cs), u) * valueAt(R, valueDerivative(R, cs), v))] =
+            K[valueAt(R, quotientBy{R.carrier}(R, u, cs), u) * valueAt(R, quotientBy{R.carrier}(R, u, cs), u) * (valueAt(R, quotientBy{R.carrier}(R, u, cs), v) * valueAt(R, valueDerivative(R, cs), v))] by ring
+        rw regroup at both
+        have square := OrderedField.square_positive with ordered, guIn, gu
+        have squareIn : K[valueAt(R, quotientBy{R.carrier}(R, u, cs), u) * valueAt(R, quotientBy{R.carrier}(R, u, cs), u)] ∈ K by typecheck
+        have restIn : K[valueAt(R, quotientBy{R.carrier}(R, u, cs), v) * valueAt(R, valueDerivative(R, cs), v)] ∈ K by typecheck
+        have gvd := OrderedField.positive_factor with ordered, squareIn, restIn, square, both
+        have vuPos := (OrderedField.less_iff with ordered, uIn, vIn).forward with less
+        have vuIn : K[v - u] ∈ K by typecheck
+        have total := OrderedField.positive_mul with ordered, vuIn, restIn, vuPos, gvd
+        have gv0 := gValues with v, vIn
+        rw gv0.left
+        have regroup2 : K[(v - u) * valueAt(R, quotientBy{R.carrier}(R, u, cs), v) * valueAt(R, valueDerivative(R, cs), v)] = K[(v - u) * (valueAt(R, quotientBy{R.carrier}(R, u, cs), v) * valueAt(R, valueDerivative(R, cs), v))] by ring
+        rw regroup2
+        exact total
+    obtain ⟨w, wIn, uw, wv, positive⟩ := atSome
+    have fWV : ∀ x ∈ K, ¬relates(lt, x, w) → ¬relates(lt, v, x) → valueAt(R, cs, x) ≠ K[0]
+      intros x xIn wx vx
+      exact noRoot with x, xIn, (OrderedField.lt_le at R, lt, u, w, x with ordered, uIn, wIn, xIn, uw, wx), vx
+    have dWV : ∀ x ∈ K, ¬relates(lt, x, w) → ¬relates(lt, v, x) → valueAt(R, valueDerivative(R, cs), x) ≠ K[0]
+      intros x xIn wx vx
+      exact noCritical with x, xIn, (OrderedField.lt_le at R, lt, u, w, x with ordered, uIn, wIn, xIn, uw, wx), vx
+    have fSame := valueAt.sign_constant at R, lt, cs, w, v with closed, csList, wIn, vIn, wv, fWV
+    have dSame := valueAt.sign_constant at R, lt, valueDerivative(R, cs), w, v with closed, dList, wIn, vIn,
+      wv, dWV
+    have fwIn := valueAt.closed at R, w, cs with field, wIn
+    have fvIn := valueAt.closed at R, v, cs with field, vIn
+    have dwIn := valueAt.closed at R, w, valueDerivative(R, cs) with field, wIn
+    have dvIn := valueAt.closed at R, v, valueDerivative(R, cs) with field, vIn
+    have q1In : K[valueAt(R, cs, w) * valueAt(R, cs, v)] ∈ K by typecheck
+    have q2In : K[valueAt(R, valueDerivative(R, cs), w) * valueAt(R, valueDerivative(R, cs), v)] ∈ K by typecheck
+    have both := OrderedField.positive_mul with ordered, q1In, q2In, fSame, dSame
+    have regroup : K[valueAt(R, cs, w) * valueAt(R, cs, v) * (valueAt(R, valueDerivative(R, cs), w) * valueAt(R, valueDerivative(R, cs), v))] =
+        K[valueAt(R, cs, w) * valueAt(R, valueDerivative(R, cs), w) * (valueAt(R, cs, v) * valueAt(R, valueDerivative(R, cs), v))] by ring
+    rw regroup at both
+    have wIn2 : K[valueAt(R, cs, w) * valueAt(R, valueDerivative(R, cs), w)] ∈ K by typecheck
+    have vIn2 : K[valueAt(R, cs, v) * valueAt(R, valueDerivative(R, cs), v)] ∈ K by typecheck
+    exact OrderedField.positive_factor with ordered, wIn2, vIn2, positive, both
+  . exfalso
+    exact (constant.no_root with closed, csList, nonempty, leading, uIn, long) with rootU
+
+-- Just left of a root, f and f' have opposite signs.
+theorem local.sign_left (n : Nat)
+  shows ∀ cs, List(R.carrier, cs) → length{R.carrier}(cs) = n → cs ≠ [] →
+    lastEntry{R.carrier}(cs) ≠ K[0] →
+    ∀ u ∈ K, ∀ v ∈ K, relates(lt, u, v) → valueAt(R, cs, v) = K[0] →
+    (∀ x ∈ K, ¬relates(lt, x, u) → relates(lt, x, v) → valueAt(R, cs, x) ≠ K[0]) →
+    (∀ x ∈ K, ¬relates(lt, x, u) → relates(lt, x, v) → valueAt(R, valueDerivative(R, cs), x) ≠ K[0]) →
+    relates(lt, K[0], K[-(valueAt(R, cs, u) * valueAt(R, valueDerivative(R, cs), u))])
+proof
+  have ordered := closed.left
+  have field := ordered.left
+  have zeroIn : K[0] ∈ K by typecheck
+  have characteristic := OrderedField.characteristic_zero with ordered
+  induction n using strong
+  intros cs csList size nonempty leading u uIn v vIn less rootV noRoot noCritical
+  have dList := derivative.closed at R, cs with field
+  by_cases long : 1 < length{R.carrier}(cs)
+  . have gValues := quotientBy.values with closed, csList, vIn, long, rootV
+    have gList := quotientBy.closed at R, v, cs with field, vIn
+    have gLength := quotientBy.length at R, v, cs with field, vIn
+    have gLast := quotientBy.last at R, v, cs with field, vIn, long
+    have gdList := derivative.closed at R, quotientBy{R.carrier}(R, v, cs) with field
+    have gNoRoot : ∀ x ∈ K, ¬relates(lt, x, u) → relates(lt, x, v) → valueAt(R, quotientBy{R.carrier}(R, v, cs), x) ≠ K[0]
+      intros x xIn xu xv gZero
+      apply noRoot with x, xIn, xu, xv
+      have gdx := valueAt.closed at R, x, quotientBy{R.carrier}(R, v, cs) with field, xIn
+      have gx := gValues with x, xIn
+      rw [gx.left, gZero]
+      ring
+    have atSome : ∃ w ∈ K, relates(lt, w, v) ∧ ¬relates(lt, w, u) ∧
+        relates(lt, K[0], K[-(valueAt(R, cs, w) * valueAt(R, valueDerivative(R, cs), w))])
+      have gvIn := valueAt.closed at R, v, quotientBy{R.carrier}(R, v, cs) with field, vIn
+      have gdvIn := valueAt.closed at R, v, valueDerivative(R, quotientBy{R.carrier}(R, v, cs)) with field, vIn
+      by_cases gv : valueAt(R, quotientBy{R.carrier}(R, v, cs), v) = K[0]
+      . have gNonempty : quotientBy{R.carrier}(R, v, cs) ≠ []
+          intro gEmpty
+          have zero : length{R.carrier}(quotientBy{R.carrier}(R, v, cs)) = 0
+            rw gEmpty
+            rw length
+          rw zero at gLength
+          symm at gLength
+          exact (length.pred_nonzero at length{R.carrier}(cs) with long) with gLength
+        have gLead : lastEntry{R.carrier}(quotientBy{R.carrier}(R, v, cs)) ≠ K[0]
+          rw gLast
+          exact leading
+        have gLong : 1 < length{R.carrier}(quotientBy{R.carrier}(R, v, cs))
+          by_contra gShort
+          exact (constant.no_root with closed, gList, gNonempty, gLead, vIn, gShort) with gv
+        have gSize := length.two_more at length{R.carrier}(quotientBy{R.carrier}(R, v, cs)) with gLong
+        obtain ⟨gdSize, gdLast⟩ := derivative.last at R, quotientBy{R.carrier}(R, v, cs), length{R.carrier}(quotientBy{R.carrier}(R, v, cs)) - 2 with field,
+          characteristic, gSize
+        have gdNonempty : valueDerivative(R, quotientBy{R.carrier}(R, v, cs)) ≠ []
+          intro gdEmpty
+          have zero : length{R.carrier}(valueDerivative(R, quotientBy{R.carrier}(R, v, cs))) = 0
+            rw gdEmpty
+            rw length
+          rw zero at gdSize
+          symm at gdSize
+          exact (length.succ_nonzero at length{R.carrier}(quotientBy{R.carrier}(R, v, cs)) - 2) with gdSize
+        have natIn := ringNat.closed at R, succ(length{R.carrier}(quotientBy{R.carrier}(R, v, cs)) - 2) with field
+        have natNonzero := ringNat.nonzero at R, succ(length{R.carrier}(quotientBy{R.carrier}(R, v, cs)) - 2) with field, characteristic,
+          (length.succ_nonzero at length{R.carrier}(quotientBy{R.carrier}(R, v, cs)) - 2)
+        have gLeadIn := lastEntry.member at R.carrier, quotientBy{R.carrier}(R, v, cs) with gNonempty
+        have gdLead : lastEntry{R.carrier}(valueDerivative(R, quotientBy{R.carrier}(R, v, cs))) ≠ K[0]
+          rw gdLast
+          exact product.nonzero at R, ringNat(R, succ(length{R.carrier}(quotientBy{R.carrier}(R, v, cs)) - 2)),
+            lastEntry{R.carrier}(quotientBy{R.carrier}(R, v, cs)) with field, natIn, gLeadIn, natNonzero, gLead
+        have rootsFinite := valueAt.roots_finite at R, lt, valueDerivative(R, quotientBy{R.carrier}(R, v, cs)) with closed, gdList,
+          gdNonempty, gdLead
+        have rootsSub : {y ∈ R.carrier | valueAt(R, valueDerivative(R, quotientBy{R.carrier}(R, v, cs)), y) = K[0]} ⊆ R.carrier
+          intros x hx
+          simp at hx
+          exact hx.left
+        obtain ⟨w, wIn, wv, uw, before⟩ := near.left at R, lt, {y ∈ R.carrier | valueAt(R, valueDerivative(R, quotientBy{R.carrier}(R, v, cs)), y) = K[0]}, u, v
+          with closed, rootsSub, rootsFinite, uIn, vIn, less
+        have gdNoRoot : ∀ x ∈ K, ¬relates(lt, x, w) → relates(lt, x, v) → valueAt(R, valueDerivative(R, quotientBy{R.carrier}(R, v, cs)), x) ≠ K[0]
+          intros x xIn xw xv gdZero
+          have member : x ∈ {y ∈ R.carrier | valueAt(R, valueDerivative(R, quotientBy{R.carrier}(R, v, cs)), y) = K[0]}
+            simp [xIn, gdZero]
+          exact xw with (before with x, member, xv)
+        have gNoRootW : ∀ x ∈ K, ¬relates(lt, x, w) → relates(lt, x, v) → valueAt(R, quotientBy{R.carrier}(R, v, cs), x) ≠ K[0]
+          intros x xIn xw xv
+          exact gNoRoot with x, xIn, (OrderedField.le_le at R, lt, u, w, x with ordered, uIn, wIn, xIn, uw, xw), xv
+        have below : length{R.carrier}(quotientBy{R.carrier}(R, v, cs)) < n
+          rw gLength
+          exact length.pred_less at length{R.carrier}(cs), n with size, long
+        have inner := ih with length{R.carrier}(quotientBy{R.carrier}(R, v, cs)), below, quotientBy{R.carrier}(R, v, cs), gList, rfl, gNonempty, gLead, w, wIn, v,
+          vIn, wv, gv, gNoRootW, gdNoRoot
+        refine ⟨w, wIn, wv, uw, ?_⟩
+        have gw0 := gValues with w, wIn
+        rw [gw0.left, gw0.right]
+        have gw := gNoRootW with w, wIn, (OrderedField.irreflexive with ordered, wIn), wv
+        have gwIn := valueAt.closed at R, w, quotientBy{R.carrier}(R, v, cs) with field, wIn
+        have gdwIn := valueAt.closed at R, w, valueDerivative(R, quotientBy{R.carrier}(R, v, cs)) with field, wIn
+        have square := OrderedField.square_positive with ordered, gwIn, gw
+        have vw := (OrderedField.less_iff with ordered, wIn, vIn).forward with wv
+        have vwIn : K[v - w] ∈ K by typecheck
+        have squareIn : K[valueAt(R, quotientBy{R.carrier}(R, v, cs), w) * valueAt(R, quotientBy{R.carrier}(R, v, cs), w)] ∈ K by typecheck
+        have innerIn : K[-(valueAt(R, quotientBy{R.carrier}(R, v, cs), w) * valueAt(R, valueDerivative(R, quotientBy{R.carrier}(R, v, cs)), w))] ∈ K by typecheck
+        have vw2In : K[(v - w) * (v - w)] ∈ K by typecheck
+        have t1 := OrderedField.positive_mul with ordered, vwIn, squareIn, vw, square
+        have vw2 := OrderedField.positive_mul with ordered, vwIn, vwIn, vw, vw
+        have t2 := OrderedField.positive_mul with ordered, vw2In, innerIn, vw2, inner
+        have t1In : K[(v - w) * (valueAt(R, quotientBy{R.carrier}(R, v, cs), w) * valueAt(R, quotientBy{R.carrier}(R, v, cs), w))] ∈ K by typecheck
+        have t2In : K[(v - w) * (v - w) * -(valueAt(R, quotientBy{R.carrier}(R, v, cs), w) * valueAt(R, valueDerivative(R, quotientBy{R.carrier}(R, v, cs)), w))] ∈ K by typecheck
+        have sum := OrderedField.positive_add with ordered, t1In, t2In, t1, t2
+        have regroup : K[-((w - v) * valueAt(R, quotientBy{R.carrier}(R, v, cs), w) * (valueAt(R, quotientBy{R.carrier}(R, v, cs), w) + (w - v) * valueAt(R, valueDerivative(R, quotientBy{R.carrier}(R, v, cs)), w)))] =
+            K[(v - w) * (valueAt(R, quotientBy{R.carrier}(R, v, cs), w) * valueAt(R, quotientBy{R.carrier}(R, v, cs), w)) + (v - w) * (v - w) * -(valueAt(R, quotientBy{R.carrier}(R, v, cs), w) * valueAt(R, valueDerivative(R, quotientBy{R.carrier}(R, v, cs)), w))] by ring
+        rw regroup
+        exact sum
+      . have vu := OrderedField.asymmetric with ordered, uIn, vIn, less
+        refine ⟨u, uIn, less, (OrderedField.irreflexive with ordered, uIn), ?_⟩
+        have gUV : ∀ x ∈ K, ¬relates(lt, x, u) → ¬relates(lt, v, x) → valueAt(R, quotientBy{R.carrier}(R, v, cs), x) ≠ K[0]
+          intros x xIn xu vx
+          cases (OrderedField.compare with ordered, xIn, vIn) with same | ordered2
+          . rw same
+            exact gv
+          . cases ordered2 with xv | vx2
+            . exact gNoRoot with x, xIn, xu, xv
+            . exfalso
+              exact vx with vx2
+        have dAtV : valueAt(R, valueDerivative(R, cs), v) = valueAt(R, quotientBy{R.carrier}(R, v, cs), v)
+          have gv0 := gValues with v, vIn
+          rw gv0.right
+          ring
+        have dUV : ∀ x ∈ K, ¬relates(lt, x, u) → ¬relates(lt, v, x) → valueAt(R, valueDerivative(R, cs), x) ≠ K[0]
+          intros x xIn xu vx
+          cases (OrderedField.compare with ordered, xIn, vIn) with same | ordered2
+          . rw [same, dAtV]
+            exact gv
+          . cases ordered2 with xv | vx2
+            . exact noCritical with x, xIn, xu, xv
+            . exfalso
+              exact vx with vx2
+        have gSign := valueAt.sign_constant at R, lt, quotientBy{R.carrier}(R, v, cs), u, v with closed, gList, uIn, vIn, vu, gUV
+        have dSign := valueAt.sign_constant at R, lt, valueDerivative(R, cs), u, v with closed, dList, uIn,
+          vIn, vu, dUV
+        rw dAtV at dSign
+        have guIn := valueAt.closed at R, u, quotientBy{R.carrier}(R, v, cs) with field, uIn
+        have duIn := valueAt.closed at R, u, valueDerivative(R, cs) with field, uIn
+        have p1In : K[valueAt(R, quotientBy{R.carrier}(R, v, cs), u) * valueAt(R, quotientBy{R.carrier}(R, v, cs), v)] ∈ K by typecheck
+        have p2In : K[valueAt(R, valueDerivative(R, cs), u) * valueAt(R, quotientBy{R.carrier}(R, v, cs), v)] ∈ K by typecheck
+        have both := OrderedField.positive_mul with ordered, p1In, p2In, gSign, dSign
+        have regroup : K[valueAt(R, quotientBy{R.carrier}(R, v, cs), u) * valueAt(R, quotientBy{R.carrier}(R, v, cs), v) * (valueAt(R, valueDerivative(R, cs), u) * valueAt(R, quotientBy{R.carrier}(R, v, cs), v))] =
+            K[valueAt(R, quotientBy{R.carrier}(R, v, cs), v) * valueAt(R, quotientBy{R.carrier}(R, v, cs), v) * (valueAt(R, quotientBy{R.carrier}(R, v, cs), u) * valueAt(R, valueDerivative(R, cs), u))] by ring
+        rw regroup at both
+        have square := OrderedField.square_positive with ordered, gvIn, gv
+        have squareIn : K[valueAt(R, quotientBy{R.carrier}(R, v, cs), v) * valueAt(R, quotientBy{R.carrier}(R, v, cs), v)] ∈ K by typecheck
+        have restIn : K[valueAt(R, quotientBy{R.carrier}(R, v, cs), u) * valueAt(R, valueDerivative(R, cs), u)] ∈ K by typecheck
+        have gud := OrderedField.positive_factor with ordered, squareIn, restIn, square, both
+        have vuPos := (OrderedField.less_iff with ordered, uIn, vIn).forward with less
+        have vuIn : K[v - u] ∈ K by typecheck
+        have total := OrderedField.positive_mul with ordered, vuIn, restIn, vuPos, gud
+        have gu0 := gValues with u, uIn
+        rw gu0.left
+        have regroup2 : K[-((u - v) * valueAt(R, quotientBy{R.carrier}(R, v, cs), u) * valueAt(R, valueDerivative(R, cs), u))] = K[(v - u) * (valueAt(R, quotientBy{R.carrier}(R, v, cs), u) * valueAt(R, valueDerivative(R, cs), u))] by ring
+        rw regroup2
+        exact total
+    obtain ⟨w, wIn, wv, uw, negative⟩ := atSome
+    have fUW : ∀ x ∈ K, ¬relates(lt, x, u) → ¬relates(lt, w, x) → valueAt(R, cs, x) ≠ K[0]
+      intros x xIn xu wx
+      exact noRoot with x, xIn, xu, (OrderedField.le_lt at R, lt, x, w, v with ordered, xIn, wIn, vIn, wx, wv)
+    have dUW : ∀ x ∈ K, ¬relates(lt, x, u) → ¬relates(lt, w, x) → valueAt(R, valueDerivative(R, cs), x) ≠ K[0]
+      intros x xIn xu wx
+      exact noCritical with x, xIn, xu, (OrderedField.le_lt at R, lt, x, w, v with ordered, xIn, wIn, vIn, wx, wv)
+    have fSame := valueAt.sign_constant at R, lt, cs, u, w with closed, csList, uIn, wIn, uw, fUW
+    have dSame := valueAt.sign_constant at R, lt, valueDerivative(R, cs), u, w with closed, dList, uIn, wIn,
+      uw, dUW
+    have fwIn := valueAt.closed at R, w, cs with field, wIn
+    have fuIn := valueAt.closed at R, u, cs with field, uIn
+    have dwIn := valueAt.closed at R, w, valueDerivative(R, cs) with field, wIn
+    have duIn := valueAt.closed at R, u, valueDerivative(R, cs) with field, uIn
+    have q1In : K[valueAt(R, cs, u) * valueAt(R, cs, w)] ∈ K by typecheck
+    have q2In : K[valueAt(R, valueDerivative(R, cs), u) * valueAt(R, valueDerivative(R, cs), w)] ∈ K by typecheck
+    have both := OrderedField.positive_mul with ordered, q1In, q2In, fSame, dSame
+    have regroup : K[valueAt(R, cs, u) * valueAt(R, cs, w) * (valueAt(R, valueDerivative(R, cs), u) * valueAt(R, valueDerivative(R, cs), w))] =
+        K[-(valueAt(R, cs, w) * valueAt(R, valueDerivative(R, cs), w)) * -(valueAt(R, cs, u) * valueAt(R, valueDerivative(R, cs), u))] by ring
+    rw regroup at both
+    have wIn2 : K[-(valueAt(R, cs, w) * valueAt(R, valueDerivative(R, cs), w))] ∈ K by typecheck
+    have uIn2 : K[-(valueAt(R, cs, u) * valueAt(R, valueDerivative(R, cs), u))] ∈ K by typecheck
+    exact OrderedField.positive_factor with ordered, wIn2, uIn2, negative, both
+  . exfalso
+    exact (constant.no_root with closed, csList, nonempty, leading, vIn, long) with rootV
+
+-- Rolle: between two roots lies a root of the derivative. The largest root
+-- r below b in [a, b) leaves a gap (r, b) without roots; at its midpoint
+-- the two local sign lemmas disagree unless f' vanishes.
+theorem valueAt.rolle (cs a b : Set)
+  requires list : List(R.carrier, cs)
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{R.carrier}(cs) ≠ K[0]
+  requires aIn : a ∈ K
+  requires bIn : b ∈ K
+  requires less : relates(lt, a, b)
+  requires rootA : valueAt(R, cs, a) = K[0]
+  requires rootB : valueAt(R, cs, b) = K[0]
+  shows ∃ c ∈ K, relates(lt, a, c) ∧ relates(lt, c, b) ∧ valueAt(R, valueDerivative(R, cs), c) = K[0]
+proof
+  have ordered := closed.left
+  have order := ordered.right.left
+  have rootsFinite := valueAt.roots_finite with closed, list, nonempty, leading
+  have sSub : {y ∈ R.carrier | valueAt(R, cs, y) = K[0] ∧ ¬relates(lt, y, a) ∧ relates(lt, y, b)} ⊆ {y ∈ R.carrier | valueAt(R, cs, y) = K[0]}
+    intros y hy
+    simp at hy
+    simp [hy]
+  have sFinite := Finite.subset with rootsFinite, sSub
+  have sInK : {y ∈ R.carrier | valueAt(R, cs, y) = K[0] ∧ ¬relates(lt, y, a) ∧ relates(lt, y, b)} ⊆ R.carrier
+    intros y hy
+    simp at hy
+    exact hy.left
+  have aS : a ∈ {y ∈ R.carrier | valueAt(R, cs, y) = K[0] ∧ ¬relates(lt, y, a) ∧ relates(lt, y, b)}
+    simp [aIn, rootA, (OrderedField.irreflexive with ordered, aIn), less]
+  have someS : Nonempty({y ∈ R.carrier | valueAt(R, cs, y) = K[0] ∧ ¬relates(lt, y, a) ∧ relates(lt, y, b)})
+    exact ⟨a, aS⟩
+  obtain ⟨r, rS, top⟩ := (StrictLinearOrder.greatest at R.carrier, lt, {y ∈ R.carrier | valueAt(R, cs, y) = K[0] ∧ ¬relates(lt, y, a) ∧ relates(lt, y, b)} with order, sInK, sFinite) with someS
+  simp at rS
+  obtain ⟨rIn, rootR, ra, rb⟩ := rS
+  by_contra none
+  have noCritical : ∀ x ∈ K, relates(lt, a, x) → relates(lt, x, b) → valueAt(R, valueDerivative(R, cs), x) ≠ K[0]
+    intros x xIn ax xb zero
+    exact none with ⟨x, xIn, ax, xb, zero⟩
+  have noRootGap : ∀ x ∈ K, relates(lt, r, x) → relates(lt, x, b) → valueAt(R, cs, x) ≠ K[0]
+    intros x xIn rx xb zero
+    have ax := OrderedField.le_lt at R, lt, a, r, x with ordered, aIn, rIn, xIn, ra, rx
+    have xS : x ∈ {y ∈ R.carrier | valueAt(R, cs, y) = K[0] ∧ ¬relates(lt, y, a) ∧ relates(lt, y, b)}
+      simp [xIn, zero, (OrderedField.asymmetric with ordered, aIn, xIn, ax), xb]
+    cases (top with x, xS) with same | below
+    . rw same at rx
+      exact (OrderedField.irreflexive with ordered, rIn) with rx
+    . exact (OrderedField.asymmetric with ordered, rIn, xIn, rx) with below
+  obtain ⟨m, mIn, rm, mb⟩ := OrderedField.between with ordered, rIn, bIn, rb
+  have fr : ∀ x ∈ K, relates(lt, r, x) → ¬relates(lt, m, x) → valueAt(R, cs, x) ≠ K[0]
+    intros x xIn rx mx
+    exact noRootGap with x, xIn, rx, (OrderedField.le_lt at R, lt, x, m, b with ordered, xIn, mIn, bIn, mx, mb)
+  have dr : ∀ x ∈ K, relates(lt, r, x) → ¬relates(lt, m, x) → valueAt(R, valueDerivative(R, cs), x) ≠ K[0]
+    intros x xIn rx mx
+    exact noCritical with x, xIn, (OrderedField.le_lt at R, lt, a, r, x with ordered, aIn, rIn, xIn, ra, rx),
+      (OrderedField.le_lt at R, lt, x, m, b with ordered, xIn, mIn, bIn, mx, mb)
+  have fl : ∀ x ∈ K, ¬relates(lt, x, m) → relates(lt, x, b) → valueAt(R, cs, x) ≠ K[0]
+    intros x xIn xm xb
+    exact noRootGap with x, xIn, (OrderedField.lt_le at R, lt, r, m, x with ordered, rIn, mIn, xIn, rm, xm), xb
+  have dl : ∀ x ∈ K, ¬relates(lt, x, m) → relates(lt, x, b) → valueAt(R, valueDerivative(R, cs), x) ≠ K[0]
+    intros x xIn xm xb
+    have rx := OrderedField.lt_le at R, lt, r, m, x with ordered, rIn, mIn, xIn, rm, xm
+    exact noCritical with x, xIn, (OrderedField.le_lt at R, lt, a, r, x with ordered, aIn, rIn, xIn, ra, rx), xb
+  have right := local.sign_right at R, lt, length{R.carrier}(cs) with closed, cs, list, rfl, nonempty, leading,
+    r, rIn, m, mIn, rm, rootR, fr, dr
+  have left := local.sign_left at R, lt, length{R.carrier}(cs) with closed, cs, list, rfl, nonempty, leading,
+    m, mIn, b, bIn, mb, rootB, fl, dl
+  have field := ordered.left
+  have fmIn := valueAt.closed at R, m, cs with field, mIn
+  have dmIn := valueAt.closed at R, m, valueDerivative(R, cs) with field, mIn
+  have productIn : K[valueAt(R, cs, m) * valueAt(R, valueDerivative(R, cs), m)] ∈ K by typecheck
+  exact OrderedField.not_both with ordered, productIn, right, left
+
+-- Where the derivative has no root, a polynomial is injective, on the
+-- closed interval too: Rolle applied to f − f(u).
+theorem valueAt.injective_between (cs a b : Set)
+  requires list : List(R.carrier, cs)
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{R.carrier}(cs) ≠ K[0]
+  requires aIn : a ∈ K
+  requires bIn : b ∈ K
+  requires noCritical : ∀ c ∈ K, relates(lt, a, c) → relates(lt, c, b) → valueAt(R, valueDerivative(R, cs), c) ≠ K[0]
+  shows ∀ u ∈ K, ∀ v ∈ K, ¬relates(lt, u, a) → relates(lt, u, v) → ¬relates(lt, b, v) →
+    valueAt(R, cs, u) ≠ valueAt(R, cs, v)
+proof
+  have ordered := closed.left
+  have field := ordered.left
+  intros u uIn v vIn au uv vb same
+  have fuIn := valueAt.closed at R, u, cs with field, uIn
+  have negIn : K[-valueAt(R, cs, u)] ∈ K by typecheck
+  have shape := List.cases at R.carrier, cs with list
+  cases shape with empty | cons
+  . exact nonempty with empty
+  obtain ⟨c1, c1In, rest, restList, csShape⟩ := cons
+  by_cases restEmpty : rest = []
+  . obtain ⟨m, mIn, um, mv⟩ := OrderedField.between with ordered, uIn, vIn, uv
+    have am := OrderedField.le_lt at R, lt, a, u, m with ordered, aIn, uIn, mIn, au, um
+    have mb := OrderedField.lt_le at R, lt, m, v, b with ordered, mIn, vIn, bIn, mv, vb
+    have dZero : valueAt(R, valueDerivative(R, cs), m) = K[0]
+      rw [csShape, restEmpty, (derivative.cons at R, c1, [] with field, c1In), valueDerivativeFrom]
+      exact valueAt.nil at R, m with field
+    exact (noCritical with m, mIn, am, mb) with dZero
+  . have hList := addHead.closed at R, K[-valueAt(R, cs, u)], cs with field, negIn
+    have hShape : addHead{R.carrier}(R, K[-valueAt(R, cs, u)], cs) = K[-valueAt(R, cs, u) + c1] :: rest
+      rw [csShape, addHead]
+    have sumIn : K[-valueAt(R, cs, u) + c1] ∈ K by typecheck
+    have hDerivative : valueDerivative(R, addHead{R.carrier}(R, K[-valueAt(R, cs, u)], cs)) = valueDerivative(R, cs)
+      rw [hShape, (derivative.cons at R, K[-valueAt(R, cs, u) + c1], rest with field, sumIn), csShape,
+        (derivative.cons at R, c1, rest with field, c1In)]
+    have hLast : lastEntry{R.carrier}(addHead{R.carrier}(R, K[-valueAt(R, cs, u)], cs)) = lastEntry{R.carrier}(cs)
+      rw [hShape, csShape, lastEntry, lastEntry]
+      simp [restEmpty]
+    have hNonempty : addHead{R.carrier}(R, K[-valueAt(R, cs, u)], cs) ≠ []
+      rw hShape
+      exact List.cons_ne_nil with sumIn
+    have hLead : lastEntry{R.carrier}(addHead{R.carrier}(R, K[-valueAt(R, cs, u)], cs)) ≠ K[0]
+      rw hLast
+      exact leading
+    have hu : valueAt(R, addHead{R.carrier}(R, K[-valueAt(R, cs, u)], cs), u) = K[0]
+      rw (addHead.value at R, K[-valueAt(R, cs, u)], u, cs with field, negIn, uIn)
+      ring
+    have fvIn := valueAt.closed at R, v, cs with field, vIn
+    have hv : valueAt(R, addHead{R.carrier}(R, K[-valueAt(R, cs, u)], cs), v) = K[0]
+      rw [(addHead.value at R, K[-valueAt(R, cs, u)], v, cs with field, negIn, vIn), ← same]
+      ring
+    obtain ⟨c, cIn, uc, cv, root⟩ := valueAt.rolle at R, lt, addHead{R.carrier}(R, K[-valueAt(R, cs, u)], cs), u, v with closed, hList, hNonempty, hLead,
+      uIn, vIn, uv, hu, hv
+    rw hDerivative at root
+    exact (noCritical with c, cIn, (OrderedField.le_lt at R, lt, a, u, c with ordered, aIn, uIn, cIn, au, uc),
+      (OrderedField.lt_le at R, lt, c, v, b with ordered, cIn, vIn, bIn, cv, vb)) with root
+
+end Analysis
+
+section RealClosed
+variable (R lt : Set)
+hypothesis closed : RealClosedField(R, lt)
+
+theorem RealClosedField.polynomial_ivp
+  shows PolynomialIVP(R, lt)
+proof
+  unfold PolynomialIVP
+  intros cs csList a aIn b bIn less product
+  exact valueAt.ivp at R, lt, length{Ring.carrier(R)}(cs) with closed, cs, csList, rfl, a, aIn, b, bIn,
+    less, product
+
+-- Rolle: between two roots lies a root of the derivative.
+theorem RealClosedField.polynomial_rolle (cs a b : Set)
+  requires list : List(Ring.carrier(R), cs)
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{Ring.carrier(R)}(cs) ≠ Ring.zero(R)
+  requires aIn : a ∈ Ring.carrier(R)
+  requires bIn : b ∈ Ring.carrier(R)
+  requires less : relates(lt, a, b)
+  requires rootA : valueAt(R, cs, a) = Ring.zero(R)
+  requires rootB : valueAt(R, cs, b) = Ring.zero(R)
+  shows ∃ c ∈ Ring.carrier(R), relates(lt, a, c) ∧ relates(lt, c, b) ∧
+    valueAt(R, valueDerivative(R, cs), c) = Ring.zero(R)
+proof
+  exact valueAt.rolle with closed, list, nonempty, leading, aIn, bIn, less, rootA, rootB
+
+-- Where the derivative has no root, the polynomial is strictly monotone,
+-- so it has at most one root and keeps its sign away from it.
+theorem RealClosedField.monotone_without_critical (cs a b : Set)
+  requires list : List(Ring.carrier(R), cs)
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{Ring.carrier(R)}(cs) ≠ Ring.zero(R)
+  requires aIn : a ∈ Ring.carrier(R)
+  requires bIn : b ∈ Ring.carrier(R)
+  requires less : relates(lt, a, b)
+  requires noCritical : ∀ c ∈ Ring.carrier(R), relates(lt, a, c) → relates(lt, c, b) →
+    valueAt(R, valueDerivative(R, cs), c) ≠ Ring.zero(R)
+  shows ∀ u ∈ Ring.carrier(R), ∀ v ∈ Ring.carrier(R),
+    relates(lt, a, u) → relates(lt, u, v) → relates(lt, v, b) →
+    valueAt(R, cs, u) ≠ valueAt(R, cs, v)
+proof
+  have ordered := closed.left
+  intros u uIn v vIn au uv vb
+  exact (valueAt.injective_between with closed, list, nonempty, leading, aIn, bIn, noCritical) with u, uIn,
+    v, vIn, (OrderedField.asymmetric with ordered, aIn, uIn, au), uv,
+    (OrderedField.asymmetric with ordered, vIn, bIn, vb)
+
+end RealClosed
+
+-- Eventual domination by the leading term holds in every ordered field
+-- (a Cauchy bound); toward −∞ the sign is multiplied by (−1)^degree.
+theorem OrderedField.eventual_domination (R lt cs : Set)
+  requires field : OrderedField(R, lt)
+  requires list : List(Ring.carrier(R), cs)
+  requires nonempty : cs ≠ []
+  requires leading : lastEntry{Ring.carrier(R)}(cs) ≠ Ring.zero(R)
+  shows ∃ B ∈ Ring.carrier(R), Dominates(R, lt, cs, B)
+proof
+  obtain ⟨B, BIn, far⟩ := valueAt.eventually_right with field, list, nonempty, leading
+  refine ⟨B, BIn, ?_⟩
+  unfold Dominates
+  intros ξ ξIn Bξ
+  have product := far with ξ, ξIn, Bξ
+  have fIn := valueAt.closed at R, ξ, cs with field.left, ξIn
+  have lIn := lastEntry.member at Ring.carrier(R), cs with nonempty
+  constructor
+  . intro fPositive
+    exact OrderedField.positive_factor with field, fIn, lIn, fPositive, product
+  . intro lPositive
+    have swapped : call2(Ring.mul(R), lastEntry{Ring.carrier(R)}(cs), valueAt(R, cs, ξ)) =
+        call2(Ring.mul(R), valueAt(R, cs, ξ), lastEntry{Ring.carrier(R)}(cs)) by ring
+    rw ← swapped at product
+    exact OrderedField.positive_factor with field, lIn, fIn, lPositive, product
